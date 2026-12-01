@@ -1,0 +1,111 @@
+/*
+ * =============================================================================
+ * 전역 스타일 (Tailwind CSS v4)
+ * -----------------------------------------------------------------------------
+ * - Tailwind v4는 별도 설정 파일 없이 이 CSS에서 테마를 정의한다.
+ * - 색상은 shadcn/ui 방식의 CSS 변수(--background, --primary 등)로 정의하고,
+ *   @theme inline 블록에서 Tailwind 유틸리티(bg-background, text-primary …)와 연결한다.
+ * - 다크 모드는 운영체제 설정(prefers-color-scheme)을 따른다.
+ * - 폐쇄망이므로 웹폰트를 내려받지 않고, Windows 기본 한글 글꼴(맑은 고딕)을 우선 사용한다.
+ * =============================================================================
+ */
+@import "tailwindcss";
+
+/* ---- 색상 토큰 (라이트) ---------------------------------------------------- */
+:root {
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.2 0.01 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.01 260);
+  --muted: oklch(0.955 0.005 260);
+  --muted-foreground: oklch(0.5 0.015 260);
+  --border: oklch(0.91 0.005 260);
+  --input: oklch(0.88 0.005 260);
+  --primary: oklch(0.48 0.16 262);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.95 0.01 262);
+  --secondary-foreground: oklch(0.3 0.05 262);
+  --destructive: oklch(0.55 0.2 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.55 0.14 150);
+  --warning: oklch(0.7 0.15 75);
+  --ring: oklch(0.6 0.12 262);
+  --radius: 0.6rem;
+  /* [Phase 4] 차트 범주색 (색각이상 구분 검증 완료: 1=웹 파랑, 2=IDE 주황) */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+}
+
+/* ---- 색상 토큰 (다크) ----------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.17 0.01 260);
+    --foreground: oklch(0.94 0.005 260);
+    --card: oklch(0.21 0.012 260);
+    --card-foreground: oklch(0.94 0.005 260);
+    --muted: oklch(0.26 0.012 260);
+    --muted-foreground: oklch(0.7 0.015 260);
+    --border: oklch(0.3 0.012 260);
+    --input: oklch(0.34 0.012 260);
+    --primary: oklch(0.68 0.14 262);
+    --primary-foreground: oklch(0.17 0.01 260);
+    --secondary: oklch(0.28 0.03 262);
+    --secondary-foreground: oklch(0.9 0.02 262);
+    --destructive: oklch(0.65 0.19 25);
+    --destructive-foreground: oklch(0.17 0.01 260);
+    --success: oklch(0.7 0.14 150);
+    --warning: oklch(0.8 0.14 80);
+    --ring: oklch(0.68 0.14 262);
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+  }
+}
+
+/* ---- Tailwind 유틸리티와 토큰 연결 ----------------------------------------- */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-warning: var(--warning);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  /* 한글 우선 글꼴 (설치된 글꼴만 사용, 외부 다운로드 없음) */
+  --font-sans: "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --font-mono: "D2Coding", "Cascadia Code", Consolas, "Courier New", monospace;
+}
+
+/* ---- 기본 요소 스타일 ------------------------------------------------------ */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    /* 한글 줄바꿈: 단어(어절) 단위로 끊어 가독성 향상 */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+}

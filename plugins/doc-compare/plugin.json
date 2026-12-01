@@ -1,0 +1,28 @@
+{
+  "id": "doc-compare",
+  "name": "문서 비교",
+  "version": "1.0.0",
+  "description": "작업 폴더 안의 두 문서(원본·수정본)를 문단 단위로 비교해 수정·추가·삭제된 곳을 단어 단위로 정리합니다. txt·md·csv 등 텍스트, docx, pptx, hwpx, pdf(글자가 있는 PDF)를 지원합니다. 읽기 전용입니다.",
+  "author": "로컬 AI Agent",
+  "tools": [
+    {
+      "name": "compare_documents",
+      "description": "두 문서의 버전 차이를 비교합니다. 계약서·규정·보고서의 개정 전후 비교, '무엇이 바뀌었는지' 질문에 사용하세요. 결과의 [-…-]는 삭제된 말, {+…+}는 추가된 말입니다. 경로는 작업 폴더 기준 상대 경로이며, 모르면 먼저 list_files로 확인하세요. 구형 .hwp/.doc는 지원하지 않습니다.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "original": { "type": "string", "description": "원본(이전 버전) 파일 경로. 예: 계약서/계약서_v1.docx", "minLength": 1, "maxLength": 500 },
+          "revised": { "type": "string", "description": "수정본(새 버전) 파일 경로. 예: 계약서/계약서_v2.docx", "minLength": 1, "maxLength": 500 },
+          "contextLines": { "type": "integer", "description": "변경 위치 앞에 함께 보여 줄 문단 수 (0~3, 기본 1)", "minimum": 0, "maximum": 3, "default": 1 },
+          "maxChanges": { "type": "integer", "description": "보여 줄 변경 항목 수 상한 (1~200, 기본 30)", "minimum": 1, "maximum": 200, "default": 30 },
+          "ignoreWhitespace": { "type": "boolean", "description": "공백·줄바꿈 차이를 무시할지 (기본 true)", "default": true }
+        },
+        "required": ["original", "revised"]
+      },
+      "riskLevel": "safe",
+      "modes": ["general", "docs", "code"],
+      "type": "command",
+      "command": { "runtime": "node", "entry": "compare.mjs", "timeoutSec": 60 }
+    }
+  ]
+}

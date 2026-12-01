@@ -1,0 +1,12 @@
+{"id":"rag-01","question":"1년 동안 80% 이상 출근하면 연차휴가는 며칠인가요?","expectAnswerAny":["15일"],"expectCitation":true}
+{"id":"rag-02","question":"연차휴가는 최대 며칠까지 받을 수 있나요?","expectAnswerAny":["25일"],"expectCitation":true}
+{"id":"rag-03","question":"사용하지 못한 연차는 다음 해로 이월되나요?","expectAnswerAny":["5일"],"expectCitation":true}
+{"id":"rag-04","question":"국내 출장 일비는 하루에 얼마인가요?","expectAnswerAny":["2만","20000"],"expectCitation":true}
+{"id":"rag-05","question":"서울 출장의 숙박비 상한은 얼마인가요?","expectAnswerAny":["10만","100000"],"expectCitation":true}
+{"id":"rag-06","question":"본인 결혼 시 경조사 휴가는 며칠인가요?","expectAnswerAny":["5일"],"expectCitation":true}
+{"id":"rag-07","question":"배우자 출산 휴가는 며칠인가요?","expectAnswerAny":["10일"],"expectCitation":true}
+{"id":"rag-08","question":"비밀번호는 얼마마다 바꿔야 하나요?","expectAnswerAny":["90일"],"expectCitation":true}
+{"id":"rag-09","question":"화면보호기는 입력이 없을 때 몇 분 뒤에 켜져야 하나요?","expectAnswerAny":["10분"],"expectCitation":true}
+{"id":"rag-10","question":"USB 메모리를 업무에 쓰려면 어떻게 해야 하나요?","expectAnswerAny":["승인"],"expectCitation":true}
+{"id":"rag-11","question":"사내 주차장 월 주차 요금은 얼마인가요?","expectRefusal":true}
+{"id":"rag-12","question":"육아휴직 급여는 통상임금의 몇 퍼센트인가요?","expectRefusal":true}

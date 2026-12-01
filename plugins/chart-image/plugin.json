@@ -1,0 +1,41 @@
+{
+  "id": "chart-image",
+  "name": "차트 이미지",
+  "version": "1.0.0",
+  "description": "데이터로 막대·선·원 그래프를 그려 작업 폴더에 PNG(보고서 삽입용, 2배 해상도) 또는 SVG 파일로 저장합니다. 계열 색은 색각 이상자도 구분하기 쉬운 고정 순서 팔레트를 씁니다. 파일을 만들므로 실행 전에 승인을 받습니다.",
+  "author": "로컬 AI Agent",
+  "tools": [
+    {
+      "name": "render_chart",
+      "description": "막대(bar)·선(line)·원(pie) 그래프 이미지를 만들어 저장합니다. '그래프로 그려 줘', '차트 이미지 만들어 줘' 요청에 사용하세요. 데이터는 (1) labels + values, (2) labels + seriesJson(여러 계열: [{\"name\":\"2025\",\"values\":[1,2]}]), (3) sourcePath·dataJson·csvText 중 하나 + labelColumn + valueColumns 중 한 방식으로 주세요. 계열은 8개까지, 추이는 line, 항목 비교는 bar, 구성비는 pie를 쓰세요. outputPath 확장자가 .svg면 SVG, 아니면 PNG로 저장합니다. 단위는 yLabel에 '단위: 백만원'처럼 쓰세요.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "outputPath": { "type": "string", "description": "저장할 파일 경로 (작업 폴더 기준). 예: 결과/월별_매출.png", "minLength": 1, "maxLength": 500 },
+          "chartType": { "type": "string", "enum": ["bar", "line", "pie"], "description": "그래프 종류: bar(항목 비교), line(시간 추이), pie(구성비)", "default": "bar" },
+          "title": { "type": "string", "description": "그래프 제목", "maxLength": 100 },
+          "labels": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 500, "description": "항목 이름 목록 (x축 또는 원 조각 이름)" },
+          "values": { "type": "array", "items": { "type": "number" }, "maxItems": 500, "description": "계열 하나의 값 목록 (labels와 같은 개수)" },
+          "seriesName": { "type": "string", "description": "values 계열의 이름 (범례용)", "maxLength": 50 },
+          "seriesJson": { "type": "string", "description": "여러 계열 JSON 문자열: [{\"name\":\"2025\",\"values\":[…]}, …]", "maxLength": 200000 },
+          "sourcePath": { "type": "string", "description": "작업 폴더의 CSV/TSV/JSON 파일 경로 (표에서 열을 골라 그릴 때)", "maxLength": 500 },
+          "dataJson": { "type": "string", "description": "표 데이터 JSON 문자열 (객체 배열 등)", "maxLength": 2000000 },
+          "csvText": { "type": "string", "description": "표 데이터 CSV 문자열 (첫 행 = 열 이름)", "maxLength": 2000000 },
+          "labelColumn": { "type": "string", "description": "표에서 항목 이름으로 쓸 열 (기본: 첫 열)", "maxLength": 100 },
+          "valueColumns": { "type": "array", "items": { "type": "string", "maxLength": 100 }, "maxItems": 8, "description": "표에서 값으로 쓸 숫자 열 목록 (기본: 모든 숫자 열, 최대 8개)" },
+          "xLabel": { "type": "string", "description": "x축 이름 (선택)", "maxLength": 50 },
+          "yLabel": { "type": "string", "description": "값 단위 안내 (예: 단위: 백만원)", "maxLength": 50 },
+          "showValues": { "type": "boolean", "description": "값 숫자를 표시할지 (생략하면 자동: 막대 1계열 15개 이하는 전부, 선은 최댓값·마지막 값)" },
+          "width": { "type": "integer", "minimum": 400, "maximum": 3000, "description": "그림 폭 (기본 1000, PNG는 2배 해상도로 저장)", "default": 1000 },
+          "height": { "type": "integer", "minimum": 300, "maximum": 2000, "description": "그림 높이 (기본 600)", "default": 600 },
+          "overwrite": { "type": "boolean", "description": "같은 이름의 파일을 덮어쓸지 (기본 false: 새 이름으로 저장)", "default": false }
+        },
+        "required": ["outputPath"]
+      },
+      "riskLevel": "moderate",
+      "modes": ["general", "data", "docs"],
+      "type": "command",
+      "command": { "runtime": "node", "entry": "chart.mjs", "timeoutSec": 60 }
+    }
+  ]
+}

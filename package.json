@@ -1,0 +1,59 @@
+{
+  "name": "local-ai-agent",
+  "version": "0.4.0",
+  "private": true,
+  "description": "폐쇄망용 로컬 AI Agent (Phase 4 - 평가·컨텍스트 요약·OCR 보정·자동완성·플러그인·오프라인 업데이트). 설명은 README.md 참고",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "build": "next build",
+    "start": "node scripts/start-standalone.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "mock:llama": "node scripts/mock-llama-server.mjs",
+    "gen:apikey": "node scripts/gen-api-key.mjs",
+    "gen:signkey": "node scripts/gen-signing-key.mjs",
+    "package": "node scripts/build-package.mjs"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "2.0.1-r.1",
+    "@hookform/resolvers": "^7.0.9",
+    "@napi-rs/canvas": "^1.2.1",
+    "busboy": "^1.6.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "diff": "^9.0.0",
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.3",
+    "jsonc-parser": "^3.3.1",
+    "lucide-react": "^1.81.0",
+    "mammoth": "^1.13.0",
+    "next": "15.5.29",
+    "pdfjs-dist": "^6.5.438",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "react-hook-form": "^7.92.0",
+    "sharp": "^0.35.5",
+    "tailwind-merge": "^3.7.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/busboy": "^1.5.4",
+    "@types/node": "^22",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "15.5.29",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

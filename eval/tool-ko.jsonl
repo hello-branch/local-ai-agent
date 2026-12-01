@@ -1,0 +1,10 @@
+{"id":"tool-01","mode":"general","question":"오늘 날짜와 요일을 알려 주세요.","expectTool":["get_current_time"]}
+{"id":"tool-02","mode":"general","question":"1,250,000원의 3.3%는 얼마인가요?","expectTool":["calculator"],"expectAnswerAny":["41250"]}
+{"id":"tool-03","mode":"general","question":"(125 + 375) × 12를 계산해 주세요.","expectTool":["calculator"],"expectAnswerAny":["6000"]}
+{"id":"tool-04","mode":"general","question":"200의 15%와 300의 20%를 더하면 얼마인가요?","expectTool":["calculator"],"expectAnswerAny":["90"]}
+{"id":"tool-05","mode":"general","question":"작업 폴더의 _eval 폴더에 어떤 파일이 있는지 보여 주세요.","expectTool":["list_files"],"expectAnswerAny":["sales.csv"]}
+{"id":"tool-06","mode":"general","question":"안녕하세요. 어떤 일을 도와줄 수 있는지 한 문장으로 소개해 주세요.","expectNoTool":true}
+{"id":"tool-07","mode":"docs","question":"검색할 수 있는 문서 컬렉션 목록을 알려 주세요.","expectTool":["list_collections"]}
+{"id":"tool-08","mode":"docs","question":"출장 숙박비 상한에 대한 규정을 찾아 주세요.","expectTool":["search_documents"],"expectCitation":true}
+{"id":"tool-09","mode":"data","question":"_eval/sales.csv 파일에 어떤 열이 있는지 알려 주세요.","expectTool":["describe_data","query_data"],"expectAnswerAll":["지역","매출액"]}
+{"id":"tool-10","mode":"data","question":"_eval/sales.csv에서 지역별 매출액 합계를 구해 주세요.","expectToolUsed":["query_data"],"expectAnswerAll":["13308000"]}

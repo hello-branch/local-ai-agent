@@ -1,0 +1,6 @@
+{"id":"data-01","question":"_eval/sales.csv의 전체 매출액 합계는 얼마인가요?","expectToolUsed":["query_data"],"expectAnswerAny":["28296000"]}
+{"id":"data-02","question":"_eval/sales.csv에서 서울 지역의 매출액 합계는 얼마인가요?","expectToolUsed":["query_data"],"expectAnswerAny":["13308000"]}
+{"id":"data-03","question":"_eval/sales.csv에서 B제품의 총매출액은 얼마인가요?","expectToolUsed":["query_data"],"expectAnswerAny":["10800000"]}
+{"id":"data-04","question":"_eval/sales.csv에서 월별 매출액 합계가 가장 큰 달은 언제인가요?","expectToolUsed":["query_data"],"expectAnswerAny":["2026-06","6월"]}
+{"id":"data-05","question":"_eval/sales.csv는 모두 몇 행인가요? (머리글 제외)","expectToolUsed":["query_data","describe_data"],"expectAnswerAny":["36"]}
+{"id":"data-06","question":"_eval/sales.csv에서 2026년 1분기(1~3월) 부산 지역 매출액 합계를 구해 주세요.","expectToolUsed":["query_data"],"expectAnswerAny":["4149000"]}

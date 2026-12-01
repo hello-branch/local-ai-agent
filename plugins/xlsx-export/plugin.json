@@ -1,0 +1,31 @@
+{
+  "id": "xlsx-export",
+  "name": "엑셀 내보내기",
+  "version": "1.0.0",
+  "description": "표 데이터(CSV·JSON 파일, JSON 문자열, CSV 문자열)를 서식이 들어간 엑셀(.xlsx) 파일로 작업 폴더에 저장합니다. 머리글 강조, 틀 고정, 자동 필터, 천 단위 구분, 날짜 서식, 열 너비 자동, 합계 행을 지원합니다. 파일을 만들므로 실행 전에 승인을 받습니다.",
+  "author": "로컬 AI Agent",
+  "tools": [
+    {
+      "name": "export_to_excel",
+      "description": "표 데이터를 엑셀(.xlsx) 파일로 저장합니다. '엑셀로 저장해 줘', '보고서용 엑셀 파일 만들어 줘' 요청에 사용하세요. 데이터는 sourcePath(작업 폴더의 CSV/TSV/JSON 파일), dataJson(JSON 문자열: 객체 배열 [{\"지역\":\"서울\",\"매출\":100}] 또는 배열의 배열), csvText(CSV 문자열) 중 하나만 주세요. query_data로 집계한 결과를 저장하려면 그 결과를 dataJson으로 넘기세요. 같은 이름의 파일이 있으면 덮어쓰지 않고 새 이름으로 저장합니다.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "outputPath": { "type": "string", "description": "저장할 파일 경로 (작업 폴더 기준). 예: 결과/지역별_매출.xlsx", "minLength": 1, "maxLength": 500 },
+          "sourcePath": { "type": "string", "description": "원본 데이터 파일 경로 (CSV/TSV/JSON)", "maxLength": 500 },
+          "dataJson": { "type": "string", "description": "JSON 문자열 데이터 (객체 배열, 배열의 배열, 또는 {columns, rows})", "maxLength": 5000000 },
+          "csvText": { "type": "string", "description": "CSV 문자열 데이터 (첫 행 = 열 이름)", "maxLength": 5000000 },
+          "sheetName": { "type": "string", "description": "시트 이름 (기본: 데이터, 31자 이하)", "maxLength": 31 },
+          "title": { "type": "string", "description": "표 위에 넣을 제목 (선택)", "maxLength": 200 },
+          "totalRow": { "type": "boolean", "description": "숫자 열의 합계 행을 맨 아래에 추가할지 (기본 false)", "default": false },
+          "overwrite": { "type": "boolean", "description": "같은 이름의 파일을 덮어쓸지 (기본 false: 새 이름으로 저장)", "default": false }
+        },
+        "required": ["outputPath"]
+      },
+      "riskLevel": "moderate",
+      "modes": ["general", "data"],
+      "type": "command",
+      "command": { "runtime": "node", "entry": "export.mjs", "timeoutSec": 120 }
+    }
+  ]
+}

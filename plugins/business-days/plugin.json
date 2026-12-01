@@ -1,0 +1,26 @@
+{
+  "id": "business-days",
+  "name": "영업일 계산",
+  "version": "1.0.0",
+  "description": "두 날짜 사이의 영업일(주말·공휴일 제외) 수를 계산하는 예제 플러그인입니다. 공휴일은 holidays.json에서 관리합니다.",
+  "author": "로컬 AI Agent 예제",
+  "tools": [
+    {
+      "name": "count_business_days",
+      "description": "두 날짜 사이의 영업일 수(토·일·공휴일 제외)와 제외된 공휴일 목록을 계산합니다. 납기·처리 기한·근무일수 질문에 사용하세요. 날짜는 YYYY-MM-DD 형식입니다.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string", "description": "시작일 (YYYY-MM-DD)", "minLength": 10, "maxLength": 10 },
+          "to": { "type": "string", "description": "종료일 (YYYY-MM-DD)", "minLength": 10, "maxLength": 10 },
+          "includeStart": { "type": "boolean", "description": "시작일을 포함할지 (기본 true)", "default": true }
+        },
+        "required": ["from", "to"]
+      },
+      "riskLevel": "safe",
+      "modes": ["general", "data"],
+      "type": "command",
+      "command": { "runtime": "node", "entry": "count.mjs", "timeoutSec": 10 }
+    }
+  ]
+}
