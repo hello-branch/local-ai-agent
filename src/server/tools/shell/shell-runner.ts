@@ -43,6 +43,9 @@ export function minimalEnv(): NodeJS.ProcessEnv {
   const keep = ["PATH", "Path", "PATHEXT", "SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG"];
   // NODE_ENV는 Next.js 타입 정의상 필수 항목이라 그대로 전달한다(비밀 값 아님).
   const env: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV };
+  // cmd.exe가 PATH보다 현재 폴더(작업 폴더)를 먼저 찾지 않게 한다. 없으면 "git status"만으로도
+  // 작업 폴더에 놓인 git.bat·git.exe가 실행될 수 있다.
+  if (isWindows) env.NoDefaultCurrentDirectoryInExePath = "1";
   for (const key of keep) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
@@ -56,7 +59,10 @@ export function resolveExecutable(program: string): string | null {
   const extensions = isWindows
     ? ["", ...(process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").map((e) => e.toLowerCase())]
     : [""];
-  const dirs = hasDir ? [""] : (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter);
+  // 상대 경로 PATH 항목("", ".")은 앱 실행 위치 기준으로 풀리므로 쓰지 않는다.
+  const dirs = hasDir
+    ? [""]
+    : (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter((dir) => dir && path.isAbsolute(dir));
   for (const dir of dirs) {
     for (const ext of extensions) {
       const candidate = path.join(dir, program + ext);
@@ -131,6 +137,8 @@ export async function runShellCommand(params: {
     args = ["/d", "/s", "/c", `"${commandText}"`];
     verbatim = true;
   } else {
+    // 정책 엔진이 먼저 거부하지만, 경로가 붙은 실행 파일은 여기서도 실행하지 않는다(PATH 검색만).
+    if (/[\\/:]/.test(argv[0]!)) throw new ToolError("POLICY_DENIED", `실행 파일에는 경로를 붙일 수 없습니다: ${argv[0]}`);
     const resolved = resolveExecutable(argv[0]!);
     if (!resolved) throw new ToolError("NOT_FOUND", `실행 파일을 찾을 수 없습니다: ${argv[0]}`);
     let programArgs = argv.slice(1);

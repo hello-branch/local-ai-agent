@@ -6,6 +6,7 @@
  *   2. 채널이 웹 UI가 아님(IDE·MCP)        → deny  (서버 쉘은 승인 화면이 있는 웹 UI에서만)
  *   3. 빈 명령·닫히지 않은 따옴표           → deny
  *   4. 연산자 사용 + allowOperators=false → deny
+ *      실행 파일에 경로(\ / :)가 붙음        → deny  (판정 이름과 실제 실행 파일이 달라지는 것 방지)
  *      (shell=powershell이면 따옴표 안의 $·백틱도 deny – PowerShell이 "…" 안을 확장하므로)
  *   5. 작업 디렉터리가 작업 폴더 밖         → deny
  *   6. 내장 거부(위험한 git 옵션) 또는 denyRules 일치 → deny  (항상 rules보다 우선)
@@ -15,7 +16,9 @@
  *   8. 일치 규칙 없음                      → defaultAction
  *
  * 비교는 Windows 관례에 맞춰 대소문자를 구분하지 않고,
- * 실행 파일은 경로·확장자를 뗀 이름으로 비교한다. (C:\Git\bin\git.exe → git)
+ * 실행 파일은 확장자를 뗀 이름으로 비교한다. (git.exe → git)
+ * 경로가 붙은 실행 파일(.\git.bat, C:\x\git.exe)은 판정 전에 거부한다. 이름만 같은 다른 프로그램이
+ * "git" 규칙으로 자동 실행되는 것을 막기 위함이다. 실행 파일은 PATH에서만 찾는다(shell-runner).
  */
 import type { ShellDecision, ShellPolicy, ShellRule } from "@/shared/schemas/shell";
 import { resolveToolPath, type Workspace } from "../path-guard";
@@ -162,6 +165,11 @@ export function evaluateShellCommand(params: {
     if (expansion) {
       return deny(`PowerShell 실행 방식에서는 ${expansion}을(를) 쓸 수 없습니다. 따옴표 안에서도 확장되어 허용 규칙을 우회할 수 있습니다.`);
     }
+  }
+
+  // 4-2. 경로가 붙은 실행 파일 거부 (예: .\git.bat status → 규칙상 "git status"로 보이지만 작업 폴더의 배치 파일이 실행됨)
+  if (/[\\/:]/.test(parsed.argv[0]!)) {
+    return deny(`실행 파일에는 경로를 붙일 수 없습니다(${parsed.argv[0]}). PATH에 있는 프로그램 이름만 쓰세요.`, "deny:builtin-program-path");
   }
 
   // 5

@@ -11,6 +11,11 @@
  *
  * get()은 1)~3)을 합친 "유효 설정"을 돌려준다. 파일이 바뀌거나 정책이 바뀌면 다시 계산하고,
  * 그 밖에는 캐시를 쓴다(get()은 요청마다 여러 번 호출되므로).
+ *
+ * 운영 모드(mode) 고정: 운영 서버(scripts/server.mjs)는 시작할 때 읽은 mode로 바인딩 주소를 정하고
+ * 환경변수 LAA_EFFECTIVE_MODE로 앱에 알려 준다. 실행 중 설정 파일의 mode만 바뀌면 바인딩(0.0.0.0)과
+ * 인증 방식(single = 로그인 없이 관리자)이 어긋나 원격 접속자가 관리자가 되므로, 고정값이 있으면
+ * get()의 mode는 항상 고정값을 쓰고 차이는 modeMismatch()로 알린다(운영 경고 "재시작 필요").
  */
 import path from "node:path";
 import { agentConfigSchema, type AgentConfig, type RunLimitsOverride } from "@/shared/schemas/config";
@@ -73,11 +78,25 @@ export function deepMerge(base: Record<string, unknown>, extra: Record<string, u
   return result;
 }
 
+export type AppMode = AgentConfig["mode"];
+
+/** 운영 서버가 시작 때 정한 mode (환경변수 LAA_EFFECTIVE_MODE, 없거나 잘못된 값이면 고정하지 않음) */
+export function pinnedModeFromEnv(env: Readonly<Record<string, string | undefined>> = process.env): AppMode | null {
+  const value = env.LAA_EFFECTIVE_MODE;
+  return value === "single" || value === "multi" ? value : null;
+}
+
 export class ConfigService {
   private overlaySource: ConfigOverlaySource | null = null;
-  private cache: { file: AgentConfig; version: number; value: AgentConfig } | null = null;
+  private cache: { file: AgentConfig; version: number; value: AgentConfig; configuredMode: AppMode } | null = null;
 
-  constructor(private readonly repository: ConfigRepository) {}
+  /**
+   * @param pinnedMode 서버 시작 때 고정한 mode. null이면(개발 서버·테스트) 설정 파일 값을 그대로 쓴다.
+   */
+  constructor(
+    private readonly repository: ConfigRepository,
+    private readonly pinnedMode: AppMode | null = null,
+  ) {}
 
   /** [Phase 3] 관리자 정책 공급자 연결 (컨테이너에서 PolicyService 생성 후 호출) */
   setOverlaySource(source: ConfigOverlaySource): void {
@@ -92,9 +111,23 @@ export class ConfigService {
 
   /** 유효 설정 (설정 파일 + 관리자 정책) */
   get(): AgentConfig {
+    return this.compute().value;
+  }
+
+  /**
+   * 설정(파일 + 관리자 정책)의 mode가 서버 시작 때 고정한 mode와 다르면 그 차이 (같거나 고정 안 됨이면 null)
+   * 다른 경우 고정값으로 계속 동작하며, 바꾼 mode를 적용하려면 서버를 다시 시작해야 한다.
+   */
+  modeMismatch(): { configured: AppMode; effective: AppMode } | null {
+    const { configuredMode } = this.compute();
+    if (!this.pinnedMode || configuredMode === this.pinnedMode) return null;
+    return { configured: configuredMode, effective: this.pinnedMode };
+  }
+
+  private compute(): { value: AgentConfig; configuredMode: AppMode } {
     const file = this.repository.load();
     const version = this.overlaySource?.version() ?? 0;
-    if (this.cache && this.cache.file === file && this.cache.version === version) return this.cache.value;
+    if (this.cache && this.cache.file === file && this.cache.version === version) return this.cache;
 
     const overlay = this.overlaySource?.overlay();
     let value = file;
@@ -104,8 +137,10 @@ export class ConfigService {
       if (merged.success) value = merged.data;
       else console.error("[config] 관리자 정책 적용 실패 – 설정 파일 값을 사용합니다:", merged.error.issues);
     }
-    this.cache = { file, version, value };
-    return value;
+    const configuredMode = value.mode;
+    if (this.pinnedMode && value.mode !== this.pinnedMode) value = { ...value, mode: this.pinnedMode };
+    this.cache = { file, version, value, configuredMode };
+    return this.cache;
   }
 
   /** 설정 파일 위치 */

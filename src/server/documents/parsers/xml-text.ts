@@ -31,7 +31,9 @@ export function extractParagraphs(xml: string, paragraph: string, textTag: strin
 
   const paragraphs: string[] = [];
   for (const match of xml.matchAll(paragraphPattern)) {
-    const parts = [...match[0].matchAll(textPattern)].map((m) => decodeXmlEntities(m[1] ?? "").replace(/<[^>]+>/g, ""));
+    // 안쪽 태그를 먼저 지운 뒤 엔티티를 푼다. 순서가 반대면 본문의 "&lt;개정 2021.3.2&gt;"가
+    // "<개정 2021.3.2>"로 풀린 다음 태그로 오인되어 통째로 지워진다(규정 문서의 <개정>·<별표 1> 등).
+    const parts = [...match[0].matchAll(textPattern)].map((m) => decodeXmlEntities((m[1] ?? "").replace(/<[^>]+>/g, "")));
     const text = parts.join("").trim();
     if (text) paragraphs.push(text);
   }

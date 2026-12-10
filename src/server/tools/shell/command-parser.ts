@@ -63,7 +63,11 @@ export function parseCommand(command: string): ParsedCommand {
   return { argv, operators: [...new Set(operators)], unterminatedQuote: quote !== null };
 }
 
-/** 실행 파일 이름 정규화: 경로·확장자 제거, 소문자 (규칙 비교용) */
+/**
+ * 실행 파일 이름 정규화: 경로·확장자 제거, 소문자 (규칙 비교용)
+ * 주의: 경로를 떼므로 ".\\git.bat"도 "git"이 된다. 정책 판정에서는 경로가 붙은 실행 파일을
+ * 먼저 거부해야 한다(shell-policy-engine 4-2). git 강화 대상 판별(isGitProgram)에는 넓게 잡는 편이 안전하다.
+ */
 export function normalizeProgram(program: string): string {
   const base = program.split(/[\\/]/).pop() ?? program;
   return base.replace(/\.(exe|cmd|bat|com|ps1)$/i, "").toLowerCase();

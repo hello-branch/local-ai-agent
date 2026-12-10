@@ -6,7 +6,7 @@
  */
 
 /** 경고 종류 */
-export type OperationalWarningKind = "config-file" | "plugin-changed" | "plugin-error";
+export type OperationalWarningKind = "config-file" | "restart-required" | "plugin-changed" | "plugin-error";
 
 export interface OperationalWarning {
   /** 화면 목록의 key로 쓰는 고유 ID */

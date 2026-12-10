@@ -15,6 +15,7 @@
  *        - 그 밖에는 설정 파일 network.allowedIps + 관리 → 접속 허용 화면에서 등록한 PC만 허용
  *          (두 목록은 몇 초마다 다시 읽으므로 서버를 다시 시작하지 않아도 반영된다)
  *        → Windows 방화벽 규칙(scripts/setup-firewall.ps1)과 함께 이중으로 막는다.
+ *   2-1) 시작 시점의 mode를 환경변수 LAA_EFFECTIVE_MODE로 앱에 고정 전달 (실행 중 mode 변경은 재시작 후 적용)
  *   3) 접속자 IP를 "x-laa-client-ip" 헤더에 넣어 앱에 전달
  *        Next.js Route Handler는 소켓 주소를 알 수 없기 때문이다.
  *        클라이언트가 같은 이름의 헤더를 보내도 여기서 항상 덮어쓰므로 위조할 수 없다.
@@ -55,6 +56,11 @@ const mode = config.mode === "multi" ? "multi" : "single";
 const bindHost = config.network?.bindHost ?? "auto";
 const host = process.env.HOSTNAME ?? (bindHost === "auto" ? (mode === "multi" ? "0.0.0.0" : "127.0.0.1") : bindHost);
 const port = Number(process.env.PORT ?? 3000);
+
+// 앱에 시작 시점의 mode를 고정 전달한다(ConfigService.pinnedMode).
+// 바인딩 주소는 여기서 한 번 정해지는데 앱이 요청마다 설정 파일의 mode를 읽으면, 실행 중 multi → single로
+// 바꿨을 때 0.0.0.0에 열린 채 "로그인 없이 관리자"가 되어 버린다. 바꾼 mode는 재시작해야 적용된다.
+process.env.LAA_EFFECTIVE_MODE = mode;
 
 /** 바인딩 주소가 이 PC 전용(루프백)인지 */
 function isLoopbackHost(value) {

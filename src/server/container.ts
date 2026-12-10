@@ -34,7 +34,7 @@ import { ApprovalService } from "./services/approval-service";
 import { AuthService } from "./services/auth-service";
 import { BenchmarkService } from "./services/benchmark-service";
 import { CompletionService } from "./services/completion-service";
-import { ConfigService } from "./services/config-service";
+import { ConfigService, pinnedModeFromEnv } from "./services/config-service";
 import { DocumentService } from "./services/document-service";
 import { EmbeddingService } from "./services/embedding-service";
 import { EvalService } from "./services/eval-service";
@@ -98,7 +98,7 @@ export interface Container {
 
 function createContainer(): Container {
   // ---- 설정 (파일) ----
-  const configService = new ConfigService(new FileConfigRepository());
+  const configService = new ConfigService(new FileConfigRepository(), pinnedModeFromEnv());
 
   // ---- DB와 Repository ----
   const database = new AppDatabase(configService.getPaths().databaseFile);
