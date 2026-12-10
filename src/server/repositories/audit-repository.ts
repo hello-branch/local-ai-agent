@@ -9,7 +9,7 @@
  * Phase 1~2의 JSONL 파일(RunRepository)을 DB로 옮겼다. 실행 1건과 그 Tool 감사 기록은
  * 한 트랜잭션으로 저장해 일부만 남는 일이 없게 한다.
  */
-import type { AuditKind, AuditRecord, RunSummary } from "@/shared/schemas/admin";
+import type { AuditKind, AuditRecord, LogPurgeInput, LogPurgeResult, RunSummary } from "@/shared/schemas/admin";
 import type { AppDatabase } from "../db/database";
 import type { RunRecord, RunRepository } from "./run-repository";
 
@@ -209,6 +209,50 @@ export class AuditRepository implements RunRepository {
       runId: (r.run_id as string | null) ?? null,
       ip: (r.ip as string | null) ?? null,
     }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 기록 삭제 (관리자 전용 – DELETE /api/admin/logs)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 감사 로그·실행 기록을 지우고, 지운 사실을 감사 로그에 한 건 남긴다(한 트랜잭션).
+   *   - olderThanDays를 주면 그보다 오래된 기록만, 생략하면 전부 지운다(초기화).
+   *   - 삭제 기록은 삭제 뒤에 추가하므로 전체 초기화 후에도 "누가 언제 무엇을 지웠는지"는 남는다.
+   *   - 실행 기록(runs)은 사용자 일일 토큰 한도 계산에도 쓰이므로, 오늘 기록을 지우면 오늘 사용량도 0부터 다시 센다.
+   *   - 게이트웨이 사용량(gateway_usage)은 한도·대시보드 통계용이라 지우지 않는다.
+   */
+  purge(
+    input: LogPurgeInput,
+    actor: { userId: string | null; ip?: string | null },
+    now: Date = new Date(),
+  ): LogPurgeResult {
+    const cutoff = input.olderThanDays ? new Date(now.getTime() - input.olderThanDays * 24 * 60 * 60 * 1_000).toISOString() : null;
+    return this.database.transaction(() => {
+      const result: LogPurgeResult = { auditLogs: 0, runs: 0 };
+      if (input.target === "audit" || input.target === "all") {
+        const statement = cutoff
+          ? this.db.prepare("DELETE FROM audit_logs WHERE at < ?").run(cutoff)
+          : this.db.prepare("DELETE FROM audit_logs").run();
+        result.auditLogs = Number(statement.changes);
+      }
+      if (input.target === "runs" || input.target === "all") {
+        const statement = cutoff
+          ? this.db.prepare("DELETE FROM runs WHERE started_at < ?").run(cutoff)
+          : this.db.prepare("DELETE FROM runs").run();
+        result.runs = Number(statement.changes);
+      }
+      this.add({
+        userId: actor.userId,
+        kind: "admin",
+        action: "logs.purge",
+        target: input.target,
+        ok: true,
+        detail: { olderThanDays: input.olderThanDays ?? null, cutoff, deleted: result },
+        ip: actor.ip ?? null,
+      });
+      return result;
+    });
   }
 
   // ---------------------------------------------------------------------------

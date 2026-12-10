@@ -46,7 +46,7 @@
 | API 키 | 사용자가 직접 발급(`lak_…`, 권한 범위·만료·폐기), 키 원문은 저장하지 않음(SHA-256) | `src/server/services/api-key-service.ts`, `/ide` |
 | 접속 제한 | 운영 서버가 허용 IP(CIDR) 검사, 단일 모드 127.0.0.1 / 다중 모드 0.0.0.0 바인딩, 방화벽 스크립트 | `scripts/server.mjs`, `scripts/setup-firewall.ps1` |
 | 대기열 공정성 | 대화형 > 백그라운드 우선순위, 사용자별 번갈아 처리(웹+IDE), 사용자당 동시 실행 수, 일일 토큰 한도 | `src/server/queue/inference-queue.ts`, `src/server/services/usage-service.ts` |
-| 감사·사용량 | Tool 호출·승인·로그인·설정 변경·모델 관리 기록, 실행 기록, 게이트웨이 사용량을 DB에 저장하고 화면에서 조회 | `src/server/repositories/audit-repository.ts`, `/admin/audit`, `/account` |
+| 감사·사용량 | Tool 호출·승인·로그인·설정 변경·모델 관리 기록, 실행 기록, 게이트웨이 사용량을 DB에 저장하고 화면에서 조회. 관리자는 감사 로그·실행 기록을 기간 지정 삭제하거나 전체 초기화할 수 있다(삭제 사실은 감사 로그에 남음) | `src/server/repositories/audit-repository.ts`, `/admin/audit`, `/account`, `DELETE /api/admin/logs` |
 
 ### Phase 4 – 고도화
 

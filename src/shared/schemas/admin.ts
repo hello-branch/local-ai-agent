@@ -171,6 +171,23 @@ export const auditQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+/**
+ * DELETE /api/admin/logs – 감사 로그·실행 기록 삭제 (관리자 전용)
+ *  - target       : audit(감사 로그) / runs(실행 기록) / all(둘 다)
+ *  - olderThanDays: 이 일수보다 오래된 기록만 삭제. 생략하면 전체 삭제(초기화)
+ */
+export const logPurgeSchema = z.object({
+  target: z.enum(["audit", "runs", "all"]),
+  olderThanDays: z.number().int().min(1).max(3_650).optional(),
+});
+export type LogPurgeInput = z.infer<typeof logPurgeSchema>;
+
+/** 삭제 결과 (지운 건수) */
+export interface LogPurgeResult {
+  auditLogs: number;
+  runs: number;
+}
+
 /** 실행 기록 요약 (관리 화면) */
 export interface RunSummary {
   id: string;

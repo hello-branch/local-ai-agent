@@ -9,6 +9,7 @@
  * 탭
  *   - 감사 로그: Tool 호출(쉘 명령·diff 등 상세)·승인·관리 작업·로그인. 종류로 거르고 [더 보기]로 이어 본다.
  *   - 실행 기록: Agent 실행 1건 요약 (모델·토큰·시간·종료 사유)
+ * 관리자에게는 [기록 정리](LogPurgePanel)가 함께 보인다: 기간 지정 삭제·전체 초기화.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ import type { AuditKind, AuditRecord, RunSummary } from "@/shared/schemas/admin"
 import type { UserInfo } from "@/shared/schemas/auth";
 import { STOP_REASON_LABELS, type StopReason } from "@/shared/types/agent-events";
 import { DataTable, ErrorBox } from "./admin-shell";
+import { LogPurgePanel } from "./log-purge-panel";
 
 const KIND_LABELS: Record<AuditKind, string> = { tool: "Tool", approval: "승인", admin: "관리", auth: "인증" };
 const PAGE = 50;
@@ -100,6 +102,7 @@ export function AuditView({ admin }: { admin: boolean }) {
           </Select>
         )}
       </div>
+      {admin && <LogPurgePanel onPurged={() => void load(false)} />}
       <ErrorBox message={error} />
 
       {tab === "audit" ? (
