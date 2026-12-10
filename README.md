@@ -41,7 +41,7 @@
 | 정책 설정 화면 | 설정 파일 위에 관리자 정책을 덮어씀: 실행 상한·잠금 항목·쉘 모드·요청 수 제한·토큰 한도·기본 모델 | `src/server/services/policy-service.ts`, `/admin/settings` |
 | 로그인·역할 | 단일 모드는 자동 관리자, 다중 모드는 로그인 필수(admin/user). scrypt 해시, HttpOnly 세션 쿠키(발급 IP 고정·무활동 만료), 연속 실패 잠금 | `src/server/services/auth-service.ts`, `/login` |
 | 사용자별 작업 폴더 | `workspace/users/<아이디>` + 읽기 전용 `shared/`(관리자만 쓰기). 쉘 정책의 역할도 로그인 사용자 기준 | `src/server/workspace.ts`, `src/server/tools/path-guard.ts` |
-| 작업 폴더 선택 | 채팅 입력란의 📁 버튼(또는 설정 패널)에서 경로 제한 최상위 위치를 확인하고, 이번 대화에 쓸 하위 폴더를 고르거나 새 폴더를 만든다. 고르면 모든 Tool·플러그인이 그 폴더 안에서만 동작한다(요청의 `workDir`). 마지막 선택은 브라우저에 기억 | `src/components/workspace/*`, `src/server/services/workspace-service.ts`, `/api/workspace/folders` |
+| 작업 폴더 선택 | 채팅 입력란의 📁 버튼(또는 관리 → 채팅 설정)에서 경로 제한 최상위 위치를 확인하고, 이번 대화에 쓸 하위 폴더를 고르거나 새 폴더를 만든다. 고르면 모든 Tool·플러그인이 그 폴더 안에서만 동작한다(요청의 `workDir`). 마지막 선택은 브라우저에 기억 | `src/components/workspace/*`, `src/server/services/workspace-service.ts`, `/api/workspace/folders` |
 | 컬렉션 권한 | 개인 컬렉션(소유자만) / 공유 컬렉션(관리자 작성, 전체 또는 지정 사용자 읽기) | `src/server/documents/collection-access.ts` |
 | API 키 | 사용자가 직접 발급(`lak_…`, 권한 범위·만료·폐기), 키 원문은 저장하지 않음(SHA-256) | `src/server/services/api-key-service.ts`, `/ide` |
 | 접속 제한 | 운영 서버가 허용 IP(CIDR) 검사, 단일 모드 127.0.0.1 / 다중 모드 0.0.0.0 바인딩, 방화벽 스크립트 | `scripts/server.mjs`, `scripts/setup-firewall.ps1` |
@@ -160,7 +160,7 @@ bin/                    llama.cpp, Tesseract 등 반입 바이너리 (bin/README
 1. `bin/README.md`대로 llama.cpp, (선택) Tesseract를 `bin/`에 반입합니다.
 2. 채팅 모델과 임베딩 모델 GGUF를 `data/models/`에 넣습니다. 파일명은 `config/models.jsonc`의 `file`과 같아야 합니다.
 3. `npm start`로 실행하고 화면 상단에서 모드를 고른 뒤 **[모델 시작]** 을 누릅니다. 임베딩 서버는 문서를 처음 올리거나 검색할 때 자동으로 시작됩니다.
-4. 쉘 Tool은 기본 꺼짐입니다. 쓰려면 `shell.mode`를 `"enabled"`로 바꾸거나 **관리 → 설정**에서 켜고, 설정 패널의 **쉘 정책 시뮬레이터**로 규칙을 확인하세요.
+4. 쉘 Tool은 기본 꺼짐입니다. 쓰려면 `shell.mode`를 `"enabled"`로 바꾸거나 **관리 → 설정**에서 켜고, **관리 → 채팅 설정**의 **쉘 정책 시뮬레이터**로 규칙을 확인하세요.
 5. 새 모델은 GGUF 파일을 `data/models/`에 복사한 뒤 **관리 → 모델 → [폴더 스캔]** 에서 등록합니다(정책 검사 자동 수행).
 
 ### C. 다중 사용자 모드 (약 4명)

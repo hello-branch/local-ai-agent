@@ -3,7 +3,7 @@
 /**
  * AdminShell – 관리 화면 공통 틀 – [Phase 3]
  * =============================================================================
- * 상단 상태바 + 관리 메뉴(대시보드·모델·사용자·정책·[Phase 4] 플러그인·품질 평가·감사 로그) + 본문
+ * 상단 상태바 + 관리 메뉴(대시보드·모델·사용자·정책·채팅 설정·[Phase 4] 플러그인·품질 평가·감사 로그) + 본문
  * 좁은 화면에서는 메뉴가 가로로 스크롤된다(반응형).
  */
 import Link from "next/link";
@@ -17,6 +17,7 @@ const MENU = [
   { href: "/admin/models", label: "모델 관리" },
   { href: "/admin/users", label: "사용자" },
   { href: "/admin/settings", label: "정책 설정" },
+  { href: "/admin/chat-settings", label: "채팅 설정" },
   { href: "/admin/plugins", label: "플러그인" },
   { href: "/admin/eval", label: "품질 평가" },
   { href: "/admin/audit", label: "감사 로그" },

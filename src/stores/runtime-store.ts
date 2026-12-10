@@ -1,29 +1,26 @@
 /**
  * 런타임·설정·모델 상태 스토어 (Zustand)
  * =============================================================================
- * 화면 상단 상태바와 오른쪽 설정 패널이 함께 쓰는 서버 상태.
+ * 화면 상단 상태바와 관리 → 채팅 설정 화면이 함께 쓰는 서버 상태.
  *   - status : llama-server 상태 (3초 간격 조회, 시작 중에는 1초 간격)
  *   - config : 설정 요약 (실행 제한 최대치 등)
- *   - models : 등록 모델 목록 + 정책 검사 결과
  */
 import { create } from "zustand";
 import { ApiClientError, fetchApi } from "@/lib/api-client";
 import type { LlmMode } from "@/shared/schemas/config";
-import type { ModelInfo } from "@/shared/schemas/model";
 import type { ConfigSummary } from "@/shared/types/config-summary";
 import type { RuntimeStatus } from "@/shared/types/runtime";
 
 interface RuntimeStoreState {
   status: RuntimeStatus | null;
   config: ConfigSummary | null;
-  models: ModelInfo[];
   /** 서버 조회·제어 오류 메시지 */
   error: string | null;
   /** 시작/종료 요청 처리 중 */
   busy: boolean;
 
   refreshStatus: () => Promise<void>;
-  loadConfigAndModels: () => Promise<void>;
+  loadConfig: () => Promise<void>;
   start: (mode: LlmMode) => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -35,7 +32,6 @@ const toMessage = (error: unknown) =>
 export const useRuntimeStore = create<RuntimeStoreState>((set) => ({
   status: null,
   config: null,
-  models: [],
   error: null,
   busy: false,
 
@@ -48,13 +44,10 @@ export const useRuntimeStore = create<RuntimeStoreState>((set) => ({
     }
   },
 
-  loadConfigAndModels: async () => {
+  loadConfig: async () => {
     try {
-      const [config, models] = await Promise.all([
-        fetchApi<ConfigSummary>("/api/config"),
-        fetchApi<ModelInfo[]>("/api/models"),
-      ]);
-      set({ config, models, error: null });
+      const config = await fetchApi<ConfigSummary>("/api/config");
+      set({ config, error: null });
     } catch (error) {
       set({ error: toMessage(error) });
     }
