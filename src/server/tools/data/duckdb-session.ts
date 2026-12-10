@@ -17,15 +17,76 @@
  *
  * XLSX: DuckDB excel 확장이 필요하다. 폐쇄망은 자동 설치가 불가하므로 외부망에서 받은
  *       확장 파일을 data.extensionDir에 반입해야 한다. (bin/README.md 참고)
+ *
+ * 지연 로드: @duckdb/node-api는 import 순간 네이티브 파일(duckdb.node)을 연다.
+ *   이 파일이 서버 시작 경로(registry → data-tools → 이 파일)에서 정적으로 불러와지면,
+ *   Windows 스마트 앱 컨트롤·WDAC가 서명 없는 duckdb.node를 막거나 바이너리가 빠졌을 때
+ *   서버 전체가 시작되지 않는다. 그래서 세션을 만들 때만 동적으로 불러오고,
+ *   실패하면 데이터 Tool만 오류를 내고 나머지 기능은 그대로 동작하게 한다.
+ *
+ * 인터넷 차단: 폐쇄망 원칙에 따라 DuckDB가 네트워크에 접근하는 경로를 인스턴스 생성 때 모두 막는다.
+ *   (아래 OFFLINE_OPTIONS 참고)
  */
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { DuckDBInstance, StatementType, type DuckDBConnection } from "@duckdb/node-api";
+import type { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { AgentConfig } from "@/shared/schemas/config";
 import { ToolError } from "../tool-error";
 import { decodeText } from "../builtin/text-file";
+
+type DuckDbModule = typeof import("@duckdb/node-api");
+
+/** 불러오기에 성공한 모듈만 기억한다. 실패는 기억하지 않는다(스마트 앱 컨트롤 판정이 바뀌면 다음 호출에서 다시 시도). */
+let loadedModule: DuckDbModule | null = null;
+
+/** @duckdb/node-api를 처음 쓸 때 불러온다. 네이티브 파일을 열 수 없으면 모델이 읽을 수 있는 ToolError로 바꾼다. */
+export async function loadDuckDb(): Promise<DuckDbModule> {
+  if (loadedModule) return loadedModule;
+  try {
+    loadedModule = await import("@duckdb/node-api");
+    return loadedModule;
+  } catch (error) {
+    // 번들러·테스트 도구가 원래 오류를 cause로 감싸는 경우가 있어 cause까지 함께 본다.
+    const cause = (error as Error).cause;
+    const original = cause instanceof Error ? cause : (error as Error);
+    const message = original.message ?? String(error);
+    const blocked = /Application Control|blocked/i.test(`${(error as Error).message} ${message}`);
+    throw new ToolError(
+      "UNSUPPORTED",
+      blocked
+        ? "데이터 분석 엔진(DuckDB)을 Windows 보안 정책(스마트 앱 컨트롤·WDAC)이 차단해 데이터 Tool을 쓸 수 없습니다. 관리자에게 duckdb.node 허용을 요청하세요."
+        : `데이터 분석 엔진(DuckDB)을 불러오지 못해 데이터 Tool을 쓸 수 없습니다: ${message.split("\n")[0]}`,
+    );
+  }
+}
+
+/**
+ * 인터넷 접근 차단 설정 (인스턴스 생성 때 적용)
+ *   - autoinstall_known_extensions=false : 필요한 확장을 인터넷에서 자동으로 내려받지 않는다.
+ *   - autoload_known_extensions=true     : 반입한 확장(extension_directory)만 자동으로 불러온다.
+ *   - allow_community_extensions=false   : 커뮤니티 확장 저장소 사용 금지
+ *   - allow_unsigned_extensions=false    : 서명 없는 확장 로드 금지 (기본값이지만 명시)
+ *   - custom_extension_repository / autoinstall_extension_repository
+ *                                        : 확장 저장소 주소를 기본값(extensions.duckdb.org) 대신 로컬 폴더로 바꿔,
+ *                                          INSTALL이 어떤 경로로 실행되더라도 인터넷에 접속하지 않게 한다.
+ *   - disabled_filesystems               : http(s)://, s3:// 등을 읽는 원격 파일 시스템을 끈다.
+ *                                          (httpfs 확장이 반입·로드되더라도 원격 URL을 읽지 못함)
+ * 그 밖에 모델 SQL은 SELECT 1문장만 허용하고 lockDown()으로 설정을 잠그므로 위 값을 되돌릴 수 없다.
+ */
+function offlineOptions(extensionDir: string): Record<string, string> {
+  return {
+    autoinstall_known_extensions: "false",
+    autoload_known_extensions: "true",
+    allow_community_extensions: "false",
+    allow_unsigned_extensions: "false",
+    custom_extension_repository: extensionDir,
+    autoinstall_extension_repository: extensionDir,
+    extension_directory: extensionDir,
+    disabled_filesystems: "HTTPFileSystem,S3FileSystem,HuggingFaceFileSystem",
+  };
+}
 
 /** 지원 파일 형식 → DuckDB 읽기 함수 */
 const READERS: Record<string, (quotedPath: string) => string> = {
@@ -60,23 +121,22 @@ export interface QueryResult {
 
 export class DuckDbSession {
   private constructor(
+    private readonly duckdb: DuckDbModule,
     private readonly instance: DuckDBInstance,
     private readonly connection: DuckDBConnection,
     private readonly tempFiles: string[],
   ) {}
 
-  /** 새 세션 생성 (메모리 DB, 스레드·메모리 제한, 확장 자동 설치 금지) */
+  /** 새 세션 생성 (메모리 DB, 스레드·메모리 제한, 인터넷 접근 차단) */
   static async create(config: AgentConfig["data"], extensionDir: string): Promise<DuckDbSession> {
-    const instance = await DuckDBInstance.create(":memory:", {
+    const duckdb = await loadDuckDb();
+    const instance = await duckdb.DuckDBInstance.create(":memory:", {
       threads: String(config.threads),
       memory_limit: config.memoryLimit,
-      // 폐쇄망: 인터넷에서 확장을 내려받으려는 시도를 막고, 반입한 확장 폴더만 사용
-      autoinstall_known_extensions: "false",
-      autoload_known_extensions: "true",
-      extension_directory: extensionDir,
+      ...offlineOptions(extensionDir),
     });
     const connection = await instance.connect();
-    return new DuckDbSession(instance, connection, []);
+    return new DuckDbSession(duckdb, instance, connection, []);
   }
 
   /** bindAbort로 등록한 리스너 해제 함수 (close에서 호출) */
@@ -198,7 +258,7 @@ export class DuckDbSession {
     // 2) 문장 종류 검사: DuckDB 파서가 판단한 종류가 SELECT여야 한다. (WITH … SELECT 포함)
     try {
       const prepared = await extracted.prepare(0);
-      if (prepared.statementType !== StatementType.SELECT) {
+      if (prepared.statementType !== this.duckdb.StatementType.SELECT) {
         throw new ToolError("INVALID_ARGUMENTS", "읽기 전용 SELECT 문만 실행할 수 있습니다(수정·생성·설정 변경 불가).");
       }
     } catch (error) {

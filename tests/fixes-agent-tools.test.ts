@@ -152,6 +152,33 @@ describe("DuckDB 세션 중단 리스너", () => {
   });
 });
 
+describe("DuckDB 인터넷 접근 차단", () => {
+  it("모델 SQL로 확장 설치·원격 URL 읽기를 할 수 없다", async () => {
+    const { configService } = createTestServices();
+    const session = await DuckDbSession.create(configService.get().data, configService.getPaths().duckdbExtensionDir);
+    try {
+      await session.lockDown();
+      await expect(session.query("INSTALL httpfs", 10)).rejects.toMatchObject({ code: "INVALID_ARGUMENTS" });
+      await expect(session.query("SELECT * FROM read_csv('https://example.com/a.csv')", 10)).rejects.toMatchObject({
+        code: "EXECUTION_ERROR",
+      });
+      // 확장 저장소가 인터넷 주소가 아니고, 원격 파일 시스템이 꺼져 있어야 한다.
+      const settings = await session.query(
+        "SELECT name, value FROM duckdb_settings() WHERE name IN ('autoinstall_known_extensions', 'allow_community_extensions', 'custom_extension_repository', 'autoinstall_extension_repository', 'disabled_filesystems')",
+        10,
+      );
+      const values = Object.fromEntries(settings.rows.map((row) => [String(row.name), String(row.value)]));
+      expect(values.autoinstall_known_extensions).toBe("false");
+      expect(values.allow_community_extensions).toBe("false");
+      expect(values.custom_extension_repository).not.toMatch(/^https?:/);
+      expect(values.autoinstall_extension_repository).not.toMatch(/^https?:/);
+      expect(values.disabled_filesystems).toMatch(/HTTPFileSystem/);
+    } finally {
+      await session.close();
+    }
+  });
+});
+
 describe("쉘 정책 – 위험한 git 옵션·PowerShell 확장", () => {
   const root = tempDir("laa-shell-fix-");
   const evaluateWith = (policy: ShellPolicy, command: string) =>
