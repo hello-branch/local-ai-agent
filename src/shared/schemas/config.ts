@@ -299,7 +299,7 @@ export const networkSchema = z.object({
   bindHost: z.enum(["auto", "127.0.0.1", "0.0.0.0"]).default("auto"),
   /**
    * 접속 허용 IP. IPv4 주소, IPv4 CIDR(예: 192.168.10.0/24), IPv6 주소.
-   * 비어 있으면 이 PC(127.0.0.1)에서만 접속할 수 있다. 이 PC는 항상 허용된다.
+   * 이 PC(루프백 + 자신의 네트워크 주소)는 항상 허용되고, 관리 → 접속 허용에서 등록한 PC(DB)도 함께 허용된다.
    * Windows 방화벽 규칙(scripts/setup-firewall.ps1)과 함께 이중으로 막는다.
    */
   allowedIps: z.array(z.string().min(1)).default([]),

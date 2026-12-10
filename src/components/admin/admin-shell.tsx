@@ -18,6 +18,7 @@ const MENU = [
   { href: "/admin/users", label: "사용자" },
   { href: "/admin/settings", label: "정책 설정" },
   { href: "/admin/chat-settings", label: "채팅 설정" },
+  { href: "/admin/network", label: "접속 허용" },
   { href: "/admin/plugins", label: "플러그인" },
   { href: "/admin/eval", label: "품질 평가" },
   { href: "/admin/audit", label: "감사 로그" },

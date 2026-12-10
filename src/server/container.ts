@@ -53,6 +53,7 @@ import { ToolService } from "./services/tool-service";
 import { UsageService } from "./services/usage-service";
 import { UserService } from "./services/user-service";
 import { WorkspaceService } from "./services/workspace-service";
+import { NetworkAccessService } from "./services/network-access-service";
 
 export interface Container {
   configService: ConfigService;
@@ -85,6 +86,8 @@ export interface Container {
   pluginService: PluginService;
   /** 작업 폴더 탐색·선택 */
   workspaceService: WorkspaceService;
+  /** 접속 허용 PC 관리 (관리 → 접속 허용) */
+  networkAccessService: NetworkAccessService;
   ocrCorrectionService: OcrCorrectionService;
   evalService: EvalService;
   documentRepository: DocumentRepository;
@@ -179,6 +182,7 @@ function createContainer(): Container {
   const mcpService = new McpService(configService, toolService);
   // 채팅 화면의 작업 폴더 선택 (하위 폴더 목록·새 폴더)
   const workspaceService = new WorkspaceService(configService, auditRepository);
+  const networkAccessService = new NetworkAccessService(configService, settingsRepository, auditRepository);
 
   // ---- 관리 ----
   const modelAdminService = new ModelAdminService(configService, modelService, runtimeService, documentRepository, auditRepository);
@@ -228,6 +232,7 @@ function createContainer(): Container {
     completionService,
     pluginService,
     workspaceService,
+    networkAccessService,
     ocrCorrectionService,
     evalService,
     documentRepository,

@@ -18,6 +18,7 @@
     "mock:llama": "node scripts/mock-llama-server.mjs",
     "gen:apikey": "node scripts/gen-api-key.mjs",
     "gen:signkey": "node scripts/gen-signing-key.mjs",
+    "reset:admin": "node scripts/reset-admin-password.mjs",
     "package": "node scripts/build-package.mjs"
   },
   "dependencies": {

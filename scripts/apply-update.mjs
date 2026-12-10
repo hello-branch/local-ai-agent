@@ -65,7 +65,7 @@ function fail(message) {
 const log = (message) => console.log(`[update] ${message}`);
 
 /** 프로그램 파일(교체 대상) – 백업·되돌리기도 이 목록 기준 */
-const PROGRAM_ENTRIES = [".next", "scripts", "public", "package.json", "README.md", "start.bat", "update.bat", "config.default", "manifest.json", SIGNATURE_FILE, "THIRD_PARTY_LICENSES.txt", "node"];
+const PROGRAM_ENTRIES = [".next", "scripts", "public", "package.json", "README.md", "start.bat", "update.bat", "reset-admin.bat", "config.default", "manifest.json", SIGNATURE_FILE, "THIRD_PARTY_LICENSES.txt", "node"];
 /** manifest에 목록이 없고 파일 그대로 복사하는 항목 (manifest 자신과 그 서명) */
 const MANIFEST_ENTRIES = new Set(["manifest.json", SIGNATURE_FILE]);
 /** 없는 파일만 추가하는 폴더 */

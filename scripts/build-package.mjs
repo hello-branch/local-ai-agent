@@ -17,6 +17,7 @@
  *                             없으면 "서명 안 된 패키지" 경고. 키 만들기: npm run gen:signkey)
  *   THIRD_PARTY_LICENSES.txt  포함된 npm 패키지의 라이선스 목록 (보안·법무 검토용)
  *   start.bat / update.bat    폐쇄망 PC에서 실행·업데이트
+ *   reset-admin.bat           관리자 비밀번호 초기화 (서버를 끈 뒤 실행)
  *   .next/  scripts/  public/  package.json  README.md
  *   config.default/           기본 설정 (처음 설치할 때만 config/ 로 복사됨. 업데이트 시 기존 config/는 건드리지 않음)
  *   eval/  plugins/           평가 세트·예제 플러그인 (업데이트 시 없는 파일만 추가)
@@ -161,6 +162,21 @@ fs.writeFileSync(
     'if "%~1"=="" (echo 사용법: update.bat ^<기존 설치 폴더^> & exit /b 1)',
     ...nodeSelect,
     '"%NODE%" scripts\\apply-update.mjs --target "%~1" %2 %3',
+    "pause",
+    "",
+  ].join("\r\n"),
+);
+
+fs.writeFileSync(
+  path.join(dest, "reset-admin.bat"),
+  [
+    "@echo off",
+    "rem 관리자 비밀번호 초기화 (비밀번호를 잊었을 때). 서버를 끈 뒤 실행하세요.",
+    "chcp 65001 > nul",
+    "setlocal",
+    'cd /d "%~dp0"',
+    ...nodeSelect,
+    '"%NODE%" scripts\\reset-admin-password.mjs %*',
     "pause",
     "",
   ].join("\r\n"),
