@@ -344,15 +344,19 @@ export class RuntimeService {
     }
 
     // 4) RAM 가드: 부족하면 로드하지 않는다.
-    const ram = checkRamBudget({
-      modelFileBytes,
-      gpuLayers: Math.min(nGpuLayers, model.layerCount),
-      layerCount: model.layerCount,
-      kvBytes,
-      totalRamBytes: hardware.totalRamBytes,
-    });
-    this.process.appendLog(`[agent] ${ram.message}`);
-    if (!ram.ok) throw new AppError("CONFLICT", ram.message);
+    //    GPU 메모리 부족으로 레이어를 줄여 다시 시도할 때도 CPU RAM으로 가는 가중치가 늘어나므로 매번 다시 확인한다.
+    const assertRamBudget = (gpuLayers: number) => {
+      const ram = checkRamBudget({
+        modelFileBytes,
+        gpuLayers: Math.min(gpuLayers, model.layerCount),
+        layerCount: model.layerCount,
+        kvBytes,
+        totalRamBytes: hardware.totalRamBytes,
+      });
+      this.process.appendLog(`[agent] ${ram.message}`);
+      if (!ram.ok) throw new AppError("CONFLICT", ram.message);
+    };
+    assertRamBudget(nGpuLayers);
 
     const threads = config.runtime.threads ?? hardware.physicalCores;
 
@@ -411,6 +415,8 @@ export class RuntimeService {
       // 999(전체 적재)였다면 실제 레이어 수부터 줄여 나간다.
       nGpuLayers = Math.max(0, Math.min(nGpuLayers, model.layerCount) - RETRY_LAYER_STEP);
       this.process.appendLog(`[agent] GPU 메모리 부족 → GPU 레이어를 ${nGpuLayers}개로 줄여 다시 시도합니다.`);
+      // 줄인 레이어만큼 RAM을 더 쓰므로 다시 확인한다. 부족하면 재시도를 멈추고 RAM 오류로 끝낸다(스왑·시스템 멈춤 방지).
+      assertRamBudget(nGpuLayers);
     }
   }
 }

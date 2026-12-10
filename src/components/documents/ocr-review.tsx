@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form-controls";
 import type { DocumentInfo, PageInfo } from "@/shared/schemas/document";
-import { useDocumentsStore } from "@/stores/documents-store";
+import { applySavedPage, useDocumentsStore } from "@/stores/documents-store";
 
 export function OcrReview({ document, onClose }: { document: DocumentInfo; onClose: () => void }) {
   const { loadPages, savePage } = useDocumentsStore();
@@ -54,7 +54,10 @@ export function OcrReview({ document, onClose }: { document: DocumentInfo; onClo
   const save = async () => {
     if (!page) return;
     setSaving(true);
-    if (await savePage(document.id, page.pageNo, text)) {
+    const savedText = text;
+    if (await savePage(document.id, page.pageNo, savedText)) {
+      // 저장한 내용을 목록에도 반영해 [이전]으로 돌아와도 고친 텍스트가 보이게 한다.
+      setPages((list) => applySavedPage(list, page.pageNo, savedText));
       setSavedPages((list) => [...list, page.pageNo]);
       if (index < pages.length - 1) setIndex(index + 1);
     }

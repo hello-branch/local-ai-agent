@@ -13,7 +13,7 @@
  * write_file – 새 파일 생성 또는 덮어쓰기 (overwrite=true일 때만)
  *
  * 공통: 기존 파일을 바꾸기 전에 data/backups/<시각>/<경로>에 원본을 보관한다.
- *       UTF-8 BOM은 유지하고, CP949(EUC-KR) 파일은 인코딩 손상을 막기 위해 수정하지 않는다.
+ *       UTF-8 BOM은 유지하고, CP949(EUC-KR)·UTF-16 파일은 인코딩 손상을 막기 위해 수정하지 않는다.
  */
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
@@ -43,7 +43,8 @@ async function readEditable(absolute: string, display: string, maxBytes: number)
   if (looksBinary(raw)) throw new ToolError("UNSUPPORTED", `바이너리 파일은 수정할 수 없습니다: ${display}`);
   const decoded = decodeText(raw);
   if (decoded.encoding !== "utf-8") {
-    throw new ToolError("UNSUPPORTED", `CP949(EUC-KR) 파일은 인코딩 손상을 막기 위해 수정하지 않습니다: ${display}`);
+    const label = decoded.encoding === "euc-kr" ? "CP949(EUC-KR)" : decoded.encoding.toUpperCase();
+    throw new ToolError("UNSUPPORTED", `${label} 파일은 인코딩 손상을 막기 위해 수정하지 않습니다(UTF-8만 수정 가능): ${display}`);
   }
   return { raw, text: decoded.text, hasBom: raw.subarray(0, 3).equals(UTF8_BOM) };
 }

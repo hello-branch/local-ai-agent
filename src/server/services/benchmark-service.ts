@@ -56,87 +56,102 @@ export class BenchmarkService {
     }
     if (this.running) throw new AppError("CONFLICT", "이미 벤치마크가 실행 중입니다.");
     this.running = true;
-
-    const config = this.configService.get();
-    const tools = this.toolService.toDefinitions(
-      ["calculator", "get_current_time", "search_documents"].map((name) => ALL_TOOLS.get(name)!),
-    );
-    const jsonMode = model.toolCallMode === "json_schema";
-    const signal = AbortSignal.timeout(config.llm.requestTimeoutSec * 1_000 * (CASES.length + 1));
-    const ticket = await this.queue.acquire(signal, config.queue.maxWaitSec * 1_000, undefined, {
-      userId: actor.id,
-      priority: "background",
-    });
-
+    // running=true 직후부터 try로 감싼다. 대기열 시간 초과(QUEUE_TIMEOUT) 등으로 슬롯을 얻지 못해도
+    // finally에서 running을 풀어야 재시작 없이 다시 측정할 수 있다.
     try {
-      const cases: ModelBenchmark["cases"] = [];
-      for (const testCase of CASES) {
-        const messages: ChatMessage[] = [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: testCase.prompt },
-        ];
-        try {
-          const result = await this.provider.chat({
-            messages: jsonMode ? toJsonModeMessages(messages, tools) : messages,
-            ...(jsonMode ? { jsonSchema: buildJsonModeSchema(tools) } : { tools }),
-            maxTokens: 256,
-            temperature: 0,
-            slotId: ticket.slotId,
-            signal,
-          });
-          let called: string | null = null;
-          let argsValid = false;
-          if (jsonMode) {
-            const parsed = parseJsonModeResponse(result.content);
-            if (parsed.kind === "tool_call") {
-              called = parsed.name;
-              argsValid = typeof parsed.arguments === "object" && parsed.arguments !== null;
-            }
-          } else if (result.toolCalls[0]) {
-            called = result.toolCalls[0].function.name;
-            argsValid = safeParseJson(result.toolCalls[0].function.arguments) !== null;
-          }
-          const ok = called === testCase.expect && argsValid;
-          cases.push({ name: testCase.name, ok, detail: called ? `${called}${argsValid ? "" : " (인자 JSON 오류)"}` : "도구를 호출하지 않음" });
-        } catch (error) {
-          cases.push({ name: testCase.name, ok: false, detail: `오류: ${errorMessage(error)}` });
-        }
-      }
-
-      // 생성 속도: llama-server timings가 있으면 그 값, 없으면 생성 토큰 ÷ 경과 시간
-      let tokensPerSec: number | null = null;
+      const config = this.configService.get();
+      const tools = this.toolService.toDefinitions(
+        ["calculator", "get_current_time", "search_documents"].map((name) => ALL_TOOLS.get(name)!),
+      );
+      const jsonMode = model.toolCallMode === "json_schema";
+      const signal = AbortSignal.timeout(config.llm.requestTimeoutSec * 1_000 * (CASES.length + 1));
+      const ticket = await this.queue.acquire(signal, config.queue.maxWaitSec * 1_000, undefined, {
+        userId: actor.id,
+        priority: "background",
+      });
       try {
-        const started = Date.now();
-        const result = await this.provider.chat({
-          messages: [
-            { role: "system", content: "한국어로 답한다." },
-            { role: "user", content: "인공지능이 사내 업무에 주는 도움을 세 문단으로 자세히 설명해 줘." },
-          ],
-          maxTokens: 200,
-          temperature: 0.2,
-          slotId: ticket.slotId,
-          signal,
-        });
-        const seconds = (Date.now() - started) / 1000;
-        tokensPerSec = result.tokensPerSec ?? (seconds > 0 ? Math.round((result.usage.completionTokens / seconds) * 10) / 10 : null);
-        cases.push({ name: "생성 속도", ok: true, detail: `${tokensPerSec ?? "?"} tok/s` });
-      } catch (error) {
-        cases.push({ name: "생성 속도", ok: false, detail: `오류: ${errorMessage(error)}` });
+        return await this.measure(actor, modelId, ticket.slotId, tools, jsonMode, signal);
+      } finally {
+        ticket.release();
       }
-
-      const toolCases = cases.filter((c) => c.name !== "생성 속도");
-      const benchmark: ModelBenchmark = {
-        testedAt: new Date().toISOString(),
-        tokensPerSec,
-        toolAccuracy: toolCases.filter((c) => c.ok).length / toolCases.length,
-        cases,
-      };
-      this.modelService.store.setBenchmark(modelId, benchmark);
-      this.audit.add({ userId: actor.id, kind: "admin", action: "model.benchmark", target: modelId, ok: true, detail: benchmark });
-      return benchmark;
     } finally {
-      ticket.release();
       this.running = false;
     }
+  }
+
+  /** 슬롯을 얻은 뒤 사례별 측정·저장 */
+  private async measure(
+    actor: AuthUser,
+    modelId: string,
+    slotId: number,
+    tools: ReturnType<ToolService["toDefinitions"]>,
+    jsonMode: boolean,
+    signal: AbortSignal,
+  ): Promise<ModelBenchmark> {
+    const cases: ModelBenchmark["cases"] = [];
+    for (const testCase of CASES) {
+      const messages: ChatMessage[] = [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: testCase.prompt },
+      ];
+      try {
+        const result = await this.provider.chat({
+          messages: jsonMode ? toJsonModeMessages(messages, tools) : messages,
+          ...(jsonMode ? { jsonSchema: buildJsonModeSchema(tools) } : { tools }),
+          maxTokens: 256,
+          temperature: 0,
+          slotId,
+          signal,
+        });
+        let called: string | null = null;
+        let argsValid = false;
+        if (jsonMode) {
+          const parsed = parseJsonModeResponse(result.content);
+          if (parsed.kind === "tool_call") {
+            called = parsed.name;
+            argsValid = typeof parsed.arguments === "object" && parsed.arguments !== null;
+          }
+        } else if (result.toolCalls[0]) {
+          called = result.toolCalls[0].function.name;
+          argsValid = safeParseJson(result.toolCalls[0].function.arguments) !== null;
+        }
+        const ok = called === testCase.expect && argsValid;
+        cases.push({ name: testCase.name, ok, detail: called ? `${called}${argsValid ? "" : " (인자 JSON 오류)"}` : "도구를 호출하지 않음" });
+      } catch (error) {
+        cases.push({ name: testCase.name, ok: false, detail: `오류: ${errorMessage(error)}` });
+      }
+    }
+
+    // 생성 속도: llama-server timings가 있으면 그 값, 없으면 생성 토큰 ÷ 경과 시간
+    let tokensPerSec: number | null = null;
+    try {
+      const started = Date.now();
+      const result = await this.provider.chat({
+        messages: [
+          { role: "system", content: "한국어로 답한다." },
+          { role: "user", content: "인공지능이 사내 업무에 주는 도움을 세 문단으로 자세히 설명해 줘." },
+        ],
+        maxTokens: 200,
+        temperature: 0.2,
+        slotId,
+        signal,
+      });
+      const seconds = (Date.now() - started) / 1000;
+      tokensPerSec = result.tokensPerSec ?? (seconds > 0 ? Math.round((result.usage.completionTokens / seconds) * 10) / 10 : null);
+      cases.push({ name: "생성 속도", ok: true, detail: `${tokensPerSec ?? "?"} tok/s` });
+    } catch (error) {
+      cases.push({ name: "생성 속도", ok: false, detail: `오류: ${errorMessage(error)}` });
+    }
+
+    const toolCases = cases.filter((c) => c.name !== "생성 속도");
+    const benchmark: ModelBenchmark = {
+      testedAt: new Date().toISOString(),
+      tokensPerSec,
+      toolAccuracy: toolCases.filter((c) => c.ok).length / toolCases.length,
+      cases,
+    };
+    this.modelService.store.setBenchmark(modelId, benchmark);
+    this.audit.add({ userId: actor.id, kind: "admin", action: "model.benchmark", target: modelId, ok: true, detail: benchmark });
+    return benchmark;
   }
 }

@@ -134,11 +134,28 @@ function storeWorkDir(workDir: string): void {
 /** 고유 ID (브라우저 crypto API) */
 const newId = () => crypto.randomUUID();
 
-/** 서버로 보낼 대화 기록: 사용자 질문과 완료된 최종 답변만 */
-function toConversation(turns: ChatTurn[]): ConversationMessage[] {
+/** 코드 블록(```…```)·인라인 코드(`…`) – 인용 번호 제거에서 제외할 부분 */
+const CODE_SEGMENT = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
+/** 인용 번호 [1], [1, 3] (앞 공백 포함). 마크다운 링크 [1](…)는 제외 */
+const CITATION_MARKER = /[ \t]*\[\d+(?:\s*,\s*\d+)*\](?!\()/g;
+
+/**
+ * 이전 답변에서 인용 번호를 지운다.
+ * 인용 번호는 실행마다 새로 매겨지므로, 이전 답변의 [2]를 그대로 보내면 모델이 그 문장을 다시 쓸 때
+ * 이번 실행의 [2](다른 문서)로 검증을 통과해 엉뚱한 출처에 연결된다. 코드 안의 배열 인덱스 등은 건드리지 않는다.
+ */
+export function stripCitationMarkers(text: string): string {
+  return text
+    .split(CODE_SEGMENT)
+    .map((part, index) => (index % 2 === 1 ? part : part.replace(CITATION_MARKER, "")))
+    .join("");
+}
+
+/** 서버로 보낼 대화 기록: 사용자 질문과 완료된 최종 답변만 (답변의 인용 번호는 제거) */
+export function toConversation(turns: ChatTurn[]): ConversationMessage[] {
   return turns.flatMap<ConversationMessage>((turn) => {
     if (turn.role === "user") return [{ role: "user", content: turn.text }];
-    const answer = turn.finalAnswer.trim();
+    const answer = stripCitationMarkers(turn.finalAnswer).trim();
     return answer ? [{ role: "assistant", content: answer }] : [];
   });
 }

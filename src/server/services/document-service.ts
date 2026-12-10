@@ -88,6 +88,8 @@ export class DocumentService {
   private running = 0;
   /** 지금 처리 중인 문서 ID (같은 문서를 동시에 두 번 처리하지 않도록) */
   private readonly runningDocuments = new Set<string>();
+  /** 처리 중인 문서의 작업 종류 (OCR 검토 저장 시 full 재파싱과 겹치는지 판단) */
+  private readonly runningKinds = new Map<string, IngestJob["kind"]>();
   /** 처리 중인 문서의 중단 컨트롤러 (삭제 시 중단) */
   private readonly controllers = new Map<string, AbortController>();
 
@@ -357,12 +359,22 @@ export class DocumentService {
     return this.repository.getPages(id, reviewOnly);
   }
 
-  /** OCR 검토: 페이지 텍스트 수정 → 검토 완료 처리 → 청킹부터 재색인 */
+  /**
+   * OCR 검토: 페이지 텍스트 수정 → 검토 완료 처리 → 청킹부터 재색인
+   * - 파싱부터 다시 하는 작업(full)이 실행 중이거나 대기 중이면 거부한다(페이지를 새 파싱 결과로 덮어쓰므로).
+   * - 재색인(rechunk)만 실행 중이면 저장하고 재색인을 한 번 더 등록한다.
+   *   실행 중인 재색인은 시작할 때 읽은 페이지로 청크를 만들므로 이번 수정이 빠질 수 있지만,
+   *   대기열 작업은 그 처리가 끝난 뒤 DB의 페이지를 다시 읽어 색인한다(같은 문서 대기 작업은 1건으로 합쳐짐).
+   *   재색인은 페이지를 쓰지 않으므로 사람이 고친 텍스트가 덮어써지지 않는다.
+   */
   updatePage(user: AuthUser, id: string, pageNo: number, text: string): void {
-    const doc = this.requireDocument(user, id, "write");
-    if (doc.status === "processing") throw new AppError("CONFLICT", "처리 중인 문서는 수정할 수 없습니다.");
+    this.requireDocument(user, id, "write");
+    const reparsing =
+      this.runningKinds.get(id) === "full" || this.queue.some((j) => j.documentId === id && j.kind === "full");
+    if (reparsing) throw new AppError("CONFLICT", "파싱부터 다시 처리 중인 문서는 수정할 수 없습니다. 끝난 뒤 다시 시도하세요.");
     if (!this.repository.updatePageText(id, pageNo, text)) throw new AppError("NOT_FOUND", `페이지가 없습니다: ${pageNo}`);
-    this.repository.updateStatus(id, "pending", "수정 내용 반영 대기 중");
+    // 재색인이 실행 중이면 상태(processing)는 그대로 두고, 끝날 때 대기 작업이 있으면 pending으로 바뀐다(process).
+    if (!this.runningDocuments.has(id)) this.repository.updateStatus(id, "pending", "수정 내용 반영 대기 중");
     this.enqueue({ documentId: id, kind: "rechunk" });
   }
 
@@ -475,9 +487,11 @@ export class DocumentService {
       if (!job) break;
       this.running += 1;
       this.runningDocuments.add(job.documentId);
+      this.runningKinds.set(job.documentId, job.kind);
       void this.process(job).finally(() => {
         this.running -= 1;
         this.runningDocuments.delete(job.documentId);
+        this.runningKinds.delete(job.documentId);
         this.pump();
       });
     }
@@ -496,7 +510,9 @@ export class DocumentService {
       const indexWarning = await this.chunkAndIndex(doc, signal);
       const warning = [ocrWarning, indexWarning].filter(Boolean).join(" / ") || null;
       if (!this.repository.getDocument(doc.id)) return; // 처리 중 삭제됨
-      this.repository.updateStatus(doc.id, "ready", null, warning);
+      // 처리 중에 들어온 수정(OCR 검토 저장 등)의 재색인이 대기 중이면 아직 ready가 아니다.
+      if (this.queue.some((j) => j.documentId === doc.id)) this.repository.updateStatus(doc.id, "pending", "수정 내용 반영 대기 중");
+      else this.repository.updateStatus(doc.id, "ready", null, warning);
     } catch (error) {
       if (signal.aborted || !this.repository.getDocument(doc.id)) return;
       console.error(`[documents] 처리 실패(${doc.fileName}):`, error);

@@ -8,8 +8,9 @@
  *   흑백 변환 → 명암 정규화(normalize) 로 글자와 배경의 대비를 높인다.
  *   이진화는 Tesseract 내부(Otsu 이진화)에 맡긴다.
  *   [Phase 4] 기울기 보정: 축소 이미지로 각도를 추정(deskew.ts)해 0.3° 이상이면 원본을 반대로 돌린다.
+ *   sharp는 처음 쓸 때 불러온다(native-module.ts, Windows 보안 정책 차단 대비).
  */
-import sharp from "sharp";
+import { loadSharp } from "../../native/native-module";
 import type { OcrSource } from "../parsers/types";
 import { renderPdfPage, type PdfRenderCache } from "../parsers/pdf-parser";
 import { estimateSkewAngle } from "./deskew";
@@ -40,6 +41,7 @@ export async function renderSourceImage(source: OcrSource, dpi: number, pdfCache
   if (source.kind === "pdf-page") {
     return pdfCache ? pdfCache.render(source.filePath, source.pageNo, dpi) : renderPdfPage(source.filePath, source.pageNo, dpi);
   }
+  const sharp = await loadSharp();
   return sharp(source.filePath, { page: source.frame }).png().toBuffer();
 }
 
@@ -51,6 +53,7 @@ export async function renderOcrImage(
   pdfCache?: PdfRenderCache,
 ): Promise<OcrImage> {
   const original = await renderSourceImage(source, dpi, pdfCache);
+  const sharp = await loadSharp();
   const prepared = await sharp(original).flatten({ background: "#ffffff" }).grayscale().normalize().png().toBuffer();
   if (!options.deskew) return { image: prepared, skewDeg: 0 };
 
@@ -63,6 +66,7 @@ export async function renderOcrImage(
 
 /** 이미지의 기울기(도) 추정 */
 export async function detectSkew(image: Buffer, maxDeg: number): Promise<number> {
+  const sharp = await loadSharp();
   const meta = await sharp(image).metadata();
   const width = Math.min(SKEW_ANALYSIS_WIDTH, meta.width ?? SKEW_ANALYSIS_WIDTH);
   const { data, info } = await sharp(image).resize({ width }).grayscale().raw().toBuffer({ resolveWithObject: true });

@@ -148,7 +148,7 @@
     "requireApiKey": false,
     // 허용 API 키의 SHA-256 해시. `npm run gen:apikey`로 키와 해시를 만든 뒤 해시만 여기에 적는다.
     "apiKeySha256": [],
-    // API 키(또는 IP)별 분당 요청 수 상한 [1~600]
+    // API 키(또는 IP)별 분당 요청 수 상한 [1~600] (코드 자동완성은 completion.maxRequestsPerMinute로 따로 센다)
     // IDE Agent 모드의 반복 횟수는 서버가 직접 제한할 수 없어 이 값으로 간접 제한한다.
     "maxRequestsPerMinute": 30,
     // 요청 1건의 입력 토큰 추정치 상한 [1000~128000]
@@ -485,7 +485,11 @@
     // 대기열에서 이 시간(ms)을 넘기면 빈 결과를 바로 돌려준다 (늦은 자동완성은 쓸모없음)
     "maxQueueWaitMs": 500,
     "requestTimeoutMs": 8000,
-    "slots": 1
+    // 동시 처리 수 (자동완성 서버의 --parallel) [1~4]. 바꾼 뒤 자동완성 서버를 다시 시작해야 적용된다.
+    "slots": 1,
+    // /v1/completions의 API 키(또는 IP)별 분당 요청 수 상한 [1~3000]
+    // 탭 자동완성은 글자마다 요청하므로 gateway.maxRequestsPerMinute(채팅·IDE Agent·MCP)와 따로 센다.
+    "maxRequestsPerMinute": 300
   },
 
   // ---------------------------------------------------------------------------

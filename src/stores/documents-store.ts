@@ -36,7 +36,15 @@ interface DocumentsState {
   savePage: (documentId: string, pageNo: number, text: string) => Promise<boolean>;
 }
 
-const toMessage = (error: unknown) => (error instanceof ApiClientError ? error.message : String(error));
+/**
+ * OCR 검토 저장 성공 후 화면의 페이지 목록 갱신 (서버 updatePageText와 같은 규칙)
+ * 갱신하지 않으면 [이전]으로 돌아갔을 때 옛 OCR 텍스트가 다시 채워져, 다시 저장하면 사람의 수정을 덮어쓴다.
+ */
+export function applySavedPage(pages: PageInfo[], pageNo: number, text: string): PageInfo[] {
+  return pages.map((p) => (p.pageNo === pageNo ? { ...p, text, source: "manual", needsReview: false } : p));
+}
+
+const toMessage =(error: unknown) => (error instanceof ApiClientError ? error.message : String(error));
 
 /** 파일 1개 업로드. 요청 자체가 실패해도 예외 대신 실패 결과로 돌려준다. */
 async function uploadOne(collectionId: string, file: File): Promise<UploadResult[]> {

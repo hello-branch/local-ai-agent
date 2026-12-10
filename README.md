@@ -91,7 +91,7 @@
 7. 공유 문서는 관리자가 **문서** 화면에서 "공유 컬렉션"으로 만들고 읽기 권한(전체/지정 사용자)을 줍니다.
 
 **주의**
-- `mode`·바인딩 주소는 서버 시작 때 한 번 정해집니다. `mode`를 바꾼 뒤에는 **반드시 서버를 다시 시작**하세요.
+- `mode`·바인딩 주소는 서버 시작 때 정해지며, 실행 중 설정 파일을 바꿔도 서버는 시작할 때의 mode로 동작합니다(대시보드에 "다시 시작 필요" 경고 표시). 바꾼 mode는 다시 시작하면 적용됩니다.
 - HTTP 운영입니다. 사내망 밖으로 포트를 열지 마세요. 세션 쿠키는 발급 IP에 묶여 있어 다른 PC에서 재사용할 수 없습니다.
 
 ## 관리 메뉴
@@ -100,7 +100,7 @@
 
 | 메뉴 | 내용 |
 |---|---|
-| 대시보드 | 운영 경고(설정 파일 오류·플러그인 재승인 필요 등), 7일 사용 추이, 문서·OCR 처리 현황, 자동완성·플러그인 상태, 최근 품질 평가, 하드웨어 변경 안내 |
+| 대시보드 | 운영 경고(설정 파일 오류·mode 변경 후 재시작 필요·플러그인 재승인 필요 등), 7일 사용 추이, 문서·OCR 처리 현황, 자동완성·플러그인 상태, 최근 품질 평가, 하드웨어 변경 안내 |
 | 모델 관리 | `data/models` 스캔 → GGUF 헤더로 정보 자동 채움 → 정책 검사(중국 모델·비허용 라이선스 차단) → 등록. 휴지통 이동, SHA-256 검증, 벤치마크 |
 | 사용자 | 사용자 추가·역할(admin/user)·비활성화·비밀번호 재설정·일일 토큰 한도 |
 | 정책 설정 | 설정 파일 위에 덮어쓰는 관리자 정책: 실행 상한·잠금 항목·쉘 모드·요청 수 제한·토큰 한도·기본 모델. 칸을 비우면 설정 파일 값을 따름 |
@@ -136,6 +136,7 @@
 - 다른 PC의 IDE는 그 PC가 **접속 허용**에 등록되어 있어야 합니다.
 - IDE 경로에서는 승인이 필요한 Tool(파일 쓰기·셸)이 제외됩니다.
 - 탭 자동완성은 관리자가 `completion.enabled`를 켜고 자동완성 모델(CodeGemma 2B 등)을 등록해야 하며, API 키에 `models:completion` 권한이 필요합니다(T2 이상 권장).
+- 분당 요청 수는 채팅·IDE Agent·MCP(`gateway.maxRequestsPerMinute`, 기본 30)와 자동완성(`completion.maxRequestsPerMinute`, 기본 300)을 따로 셉니다.
 
 ## 폐쇄망 반입 패키지와 업데이트
 
@@ -152,10 +153,11 @@
 
 - **새로 설치**: 폴더를 원하는 위치(예: `C:\ai\local-ai-agent`)에 복사 → `start.bat` (처음 실행 때 `config.default/`가 `config/`로 복사됨)
 - **업데이트**: 서버를 끈 뒤 새 패키지 폴더에서 `update.bat C:\ai\local-ai-agent`
-  - 서명·무결성 검사 → `backups/update-<이전버전>-<시각>/`에 프로그램·DB 백업 → 프로그램 교체
+  - 서명·무결성 검사 → `backups/update-<이전버전>-<시각>/`에 프로그램·DB(`--with-bin` 패키지면 `bin/`도) 백업 → 새 파일을 임시 폴더에 준비한 뒤 프로그램 교체
+  - 교체 도중 실패하면(파일 잠김·디스크 부족 등) 자동으로 이전 상태로 되돌립니다.
   - `config/`, `data/`는 그대로 두고, `eval/`·`plugins/`는 없는 파일만 추가합니다. 새 설정 항목은 기본값이 적용되며 `config.default/`에서 주석을 확인할 수 있습니다.
   - DB 스키마는 첫 실행 때 자동으로 바뀌고, 그 직전에 `data/backups/app-v<버전>-<시각>.db`로 한 번 더 백업됩니다.
-  - 되돌리기: `node scripts\apply-update.mjs --target <설치 폴더> --rollback <백업 폴더>`
+  - 되돌리기: `node scripts\apply-update.mjs --target <설치 폴더> --rollback <백업 폴더>` (업데이트로 새로 생긴 프로그램 항목도 지움)
 - **반입 직후 검사만**: 패키지 폴더에서 `node scripts\apply-update.mjs --verify-only` (`--target <설치 폴더>`를 함께 주면 서명까지 검사)
 
 ### 업데이트 패키지 서명 (Ed25519)
@@ -186,10 +188,11 @@
 
 | 증상 | 원인과 조치 |
 |---|---|
-| 데이터 Tool이 "데이터 분석 엔진(DuckDB)을 불러오지 못해…"로 실패, 또는 [모델 시작]이 바로 실패 | Windows **스마트 앱 컨트롤**이 서명 없는 `duckdb.node`·`llama-server.exe`를 차단했을 수 있습니다. 이벤트 뷰어 → 응용 프로그램 및 서비스 로그 → Microsoft → Windows → CodeIntegrity → Operational에서 이벤트 3077을 확인하세요. 조치: 스마트 앱 컨트롤 끄기(Windows 보안 → 앱 및 브라우저 컨트롤) 또는 조직의 WDAC 정책에 설치 폴더 허용 규칙 추가. DuckDB가 막혀도 서버와 다른 Tool은 계속 동작합니다. |
+| 데이터 Tool·이미지 문서·스캔 PDF 처리가 "Windows 보안 정책…이 차단"으로 실패, 또는 [모델 시작]이 바로 실패 | Windows **스마트 앱 컨트롤**이 서명 없는 `duckdb.node`·sharp·canvas·`llama-server.exe`를 차단했을 수 있습니다. 이벤트 뷰어 → 응용 프로그램 및 서비스 로그 → Microsoft → Windows → CodeIntegrity → Operational에서 이벤트 3077을 확인하세요. 조치: 스마트 앱 컨트롤 끄기(Windows 보안 → 앱 및 브라우저 컨트롤) 또는 조직의 WDAC 정책에 설치 폴더 허용 규칙 추가. 네이티브 모듈은 처음 쓸 때 불러오므로, 하나가 막혀도 서버와 다른 기능(텍스트 문서·다른 Tool)은 계속 동작합니다. |
 | 다른 PC에서 403 | **관리 → 접속 허용**에 그 PC 주소를 등록하세요. 서버 시작 로그의 "허용 IP"도 확인하세요. |
 | 다른 PC에서 아예 연결이 안 됨 | `mode`가 `multi`인지, `npm start`로 실행했는지(`npm run dev`는 127.0.0.1 전용), 방화벽 규칙(`setup-firewall.ps1`)을 만들었는지 확인하세요. |
-| 설정 파일을 고쳤는데 반영되지 않음 | 파일 형식 오류이면 **마지막 정상 설정**으로 계속 동작합니다. **관리 → 대시보드** 운영 경고에서 오류 줄·열을 확인하세요. `mode`·바인딩 주소는 재시작이 필요합니다. |
+| 설정 파일을 고쳤는데 반영되지 않음 | 파일 형식 오류이면 **마지막 정상 설정**으로 계속 동작합니다. **관리 → 대시보드** 운영 경고에서 오류 줄·열을 확인하세요. `mode`·바인딩 주소는 다시 시작해야 적용됩니다. |
+| 쉘 명령이 "실행 파일에는 경로를 붙일 수 없습니다"로 거부됨 | 승인 규칙 우회를 막기 위해 `.\\tool.bat`처럼 실행 파일에 경로를 붙일 수 없습니다. 프로그램을 PATH에 넣고 이름만 쓰세요(인자의 경로는 괜찮습니다). |
 | 모델 로드가 "RAM이 부족합니다"로 실패 | 더 작은 모델·양자화를 쓰거나 `llm.contextSize`·슬롯 수를 줄이세요. GPU 메모리 부족은 레이어를 줄여 자동 재시도합니다. |
 | 의미 검색 경고("키워드 검색만 사용했습니다") | 임베딩 서버를 시작하지 못했습니다. `data/logs`의 로그와 임베딩 모델 파일을 확인하세요. 검색은 키워드로 계속됩니다. |
 | 관리자 비밀번호 분실 | [관리자 비밀번호를 잊었을 때](#관리자-비밀번호를-잊었을-때) |
@@ -205,7 +208,7 @@
 | `npm run dev` | 개발 서버 (http://127.0.0.1:3000, 코드 변경 즉시 반영, 접속 허용 검사 없음) |
 | `npm run build` | 운영 빌드 (`.next/standalone` 생성) |
 | `npm start` | 운영 실행 (`scripts/start-standalone.mjs` → `scripts/server.mjs`, 접속 허용 검사 포함) |
-| `npm test` | 테스트 (Vitest, 20개 파일 246개) |
+| `npm test` | 테스트 (Vitest, 26개 파일 294개) |
 | `npm run typecheck` / `npm run lint` | 타입 검사 / ESLint (`any` 금지 포함) |
 | `npm run mock:llama` | 모의 llama-server (채팅·임베딩·자동완성·VLM·요약) |
 | `npm run package` | 오프라인 배포·업데이트 패키지 생성 (`npm run build` 후) |
@@ -264,7 +267,7 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 ### 테스트
 
 - 실제 llama-server·OCR 없이 동작합니다. `tests/helpers.ts`의 `FakeProvider`, `FakeEmbeddingProvider`, `FakeOcrEngine`, `createTestServices()`(메모리 DB)를 사용합니다.
-- 쉘·Tool 보안 영역을 고치면 `tests/fixes-followup-security.test.ts`, `tests/fixes-agent-tools.test.ts`, `tests/phase2-agent.test.ts`를 반드시 돌리세요.
+- 쉘·Tool 보안 영역을 고치면 `tests/fixes-followup-security.test.ts`, `tests/fixes-agent-tools.test.ts`, `tests/phase2-agent.test.ts`, `tests/fixes-high-severity.test.ts`를 반드시 돌리세요.
 - DuckDB 테스트(`tests/tools.test.ts`, `tests/fixes-agent-tools.test.ts`의 일부)는 스마트 앱 컨트롤이 켜진 PC에서 실패할 수 있습니다.
 
 ## 구현 범위 (Phase별)
@@ -284,12 +287,12 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 
 | 기능 | 내용 | 주요 파일 |
 |---|---|---|
-| 문서 수집 | TXT/MD/코드(UTF-8·CP949), PDF, DOCX, XLSX, PPTX, **HWPX**, 이미지 → 페이지 → 청크 → 색인 (백그라운드 대기열) | `src/server/services/document-service.ts`, `src/server/documents/*` |
+| 문서 수집 | TXT/MD/코드(UTF-8·CP949·UTF-16), PDF, DOCX, XLSX, PPTX, **HWPX**, 이미지 → 페이지 → 청크 → 색인 (백그라운드 대기열) | `src/server/services/document-service.ts`, `src/server/documents/*` |
 | OCR | 스캔 페이지 자동 판별 → 300DPI 렌더링 → 전처리 → Tesseract → 신뢰도 낮으면 "검토 필요" + 검토 화면 | `src/server/services/ocr-service.ts`, `src/components/documents/ocr-review.tsx` |
 | 하이브리드 검색 | 단어(조사 대응 접두어) + 3글자 + 의미(임베딩) 검색을 RRF로 병합 | `src/server/services/search-service.ts` |
 | 인용 | 실행 안에서 고유한 [n] 번호, 답변의 없는 번호 경고, 출처 목록 표시 | `src/server/agent/citation-registry.ts` |
 | 임베딩 서버 | 임베딩용 llama-server를 필요할 때 자동 실행 (CPU 전용) | `src/server/services/embedding-service.ts` |
-| 승인 | 파일 수정(diff)·새 파일·쉘 명령을 사용자가 확인 후 실행. 이번만/세션 동안/거부, 시간 초과 시 자동 거부 | `src/server/services/approval-service.ts`, `src/components/chat/approval-card.tsx` |
+| 승인 | 파일 수정(diff)·새 파일·쉘 명령을 사용자가 확인 후 실행. 이번만/세션 동안(같은 명령·같은 작업 폴더)/거부, 시간 초과 시 자동 거부 | `src/server/services/approval-service.ts`, `src/components/chat/approval-card.tsx` |
 | 쓰기 Tool | `propose_patch`(원문→새 내용 교체, diff 표시), `write_file`, 적용 전 원본 백업 | `src/server/tools/write/write-tools.ts` |
 | 쉘 Tool | 규칙 기반 정책 엔진(거부 규칙 → 구체적 규칙 → 기본값), 쉘 없이 직접 실행, 시뮬레이터 | `src/server/tools/shell/*` |
 | 가상 Agent 모델 | IDE에서 `agent/docs`, `agent/data` 모델로 서버 Agent 전체 실행 | `src/server/services/gateway-service.ts` |
@@ -323,10 +326,10 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 | PPTX 보강 | 실제 슬라이드 순서, 슬라이드 제목, 표(마크다운), 발표자 노트, 숨김 슬라이드 표시 | `src/server/documents/parsers/pptx-parser.ts` |
 | OCR 기울기 보정 | 투영 프로파일로 ±10° 기울기를 추정해 바로 세운 뒤 OCR, 보정 각도를 검토 화면에 표시 | `src/server/documents/ocr/deskew.ts` |
 | OCR VLM 보정 | 저신뢰 페이지를 채팅이 한가할 때 이미지 입력 모델(mmproj)로 다시 읽음. Tesseract와 비슷하면 자동 채택, 다르면 검토 화면에 후보로 표시(기본 꺼짐) | `src/server/services/ocr-correction-service.ts` |
-| IDE 자동완성 | `/v1/completions` FIM(별도 llama-server, `/infill`). 0.5초 넘게 기다리면 빈 결과로 즉시 응답, `models:completion` 권한(기본 꺼짐, T2 이상 권장) | `src/server/services/completion-service.ts`, `src/app/v1/completions/route.ts` |
+| IDE 자동완성 | `/v1/completions` FIM(별도 llama-server, `/infill`). 0.5초 넘게 기다리면 빈 결과로 즉시 응답, 채팅과 별도의 분당 요청 한도, `models:completion` 권한(기본 꺼짐, T2 이상 권장) | `src/server/services/completion-service.ts`, `src/app/v1/completions/route.ts` |
 | 플러그인 Tool | `plugins/<id>/plugin.json`으로 사내 스크립트·API를 Tool로 연결. 관리자 승인 + 폴더 전체 무결성 해시(파일이 바뀌면 재승인), 쉘 없이 실행, 허용 호스트만 호출, 위험도별 승인. 기본 제공: 영업일 계산, 문서 비교, 엑셀 내보내기, 차트 이미지 | `src/server/services/plugin-service.ts`, `src/server/plugins/*`, `plugins/`, `/admin/plugins` |
 | 관리자 대시보드 | 운영 경고, 7일 일별 사용 추이(웹·IDE), 문서·OCR 처리 현황, 자동완성·플러그인 상태, 최근 품질 평가 | `src/components/admin/admin-dashboard.tsx`, `src/components/admin/operational-warnings.tsx` |
-| 오프라인 업데이트 | SHA-256 매니페스트·라이선스 목록·실행/업데이트/초기화 배치 파일이 든 패키지 생성. 서명 검증 → 무결성 검사 → 백업 → 교체(설정·사용자 파일 보존) → 되돌리기 | `scripts/build-package.mjs`, `scripts/apply-update.mjs`, `scripts/sign-package.mjs` |
+| 오프라인 업데이트 | SHA-256 매니페스트·라이선스 목록·실행/업데이트/초기화 배치 파일이 든 패키지 생성. 서명 검증 → 무결성 검사 → 백업 → 임시 폴더 준비 후 교체(실패 시 자동 복구, 설정·사용자 파일 보존) → 되돌리기 | `scripts/build-package.mjs`, `scripts/apply-update.mjs`, `scripts/sign-package.mjs` |
 
 ### 후속 보강 – 보안·운영
 
@@ -344,7 +347,7 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 | Agent·Tool | 사용자별 동시 실행 자리 선예약, A,B,A,B 반복 감지, `search_code` 정규식을 Worker에서 실행해 ReDoS 차단, JSON 모드 Tool 결과 주입 방지 | `src/server/services/agent-service.ts`, `src/server/agent/loop-detector.ts`, `src/server/tools/builtin/regex-worker.ts` |
 | 런타임 | llama-server 실행마다 무작위 `--api-key`(로그 마스킹), 외부 서버용 `externalApiKey`, 모델 전환 실패 시 이전 모델 복구, 패스스루 필드 허용 목록 | `src/server/services/runtime-service.ts`, `src/server/runtime/llama-server-args.ts` |
 | 설정 파일 오류 | 실행 중 `agent.config.jsonc`를 잘못 고치면 마지막 정상 설정으로 계속 동작하고 운영 경고에 줄·열 표시 | `src/server/services/config-service.ts` |
-| 운영 경고 | 대시보드 상단에 설정 파일 오류, 플러그인 재승인 필요·형식 오류를 모아 표시 | `src/server/services/operational-warnings-service.ts` |
+| 운영 경고 | 대시보드 상단에 설정 파일 오류, mode 변경 후 재시작 필요, 플러그인 재승인 필요·형식 오류를 모아 표시 | `src/server/services/operational-warnings-service.ts` |
 | 로그 보존 | llama-server 로그를 날짜별 파일로 나누고 `logs.retentionDays`(기본 5일, 0이면 무기한)가 지난 파일 자동 삭제 | `src/server/logs/log-retention.ts` |
 | 서버 시작 작업 | Node.js 런타임에서만 시작 작업 실행(폴더 생성, 설정 검사, 로그 정리, 문서 처리 재개, 플러그인 검색, 하드웨어 변경 감지, 임베딩·자동완성 서버 백그라운드 시작) | `src/instrumentation.ts`, `src/instrumentation-node.ts` |
 
@@ -368,9 +371,9 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 
 - **대화 내용은 서버에 저장되지 않습니다.** 새로고침하면 사라집니다(실행 기록·사용량은 DB에 남아 **내 계정**·**관리 → 감사 로그**에서 볼 수 있습니다).
 - **실제 환경 검증 범위**: 일부 기능만 실제 llama-server로 확인했고, 대부분은 모의 서버·가짜 엔진으로 검증했습니다. Tesseract·GTX 1650 환경과 VLM 보정·자동완성 속도는 아직 측정하지 않았습니다. 반입한 버전의 플래그는 `llama-server --help`로 확인하세요.
-- **스마트 앱 컨트롤**: 서명 없는 `llama-server.exe`와 네이티브 모듈(DuckDB·sharp·canvas)이 간헐적으로 차단될 수 있습니다. DuckDB만 차단 시에도 서버가 계속 동작하도록 처리되어 있습니다.
+- **스마트 앱 컨트롤**: 서명 없는 `llama-server.exe`와 네이티브 모듈(DuckDB·sharp·canvas)이 간헐적으로 차단될 수 있습니다. 차단되면 해당 기능만 원인 안내와 함께 실패하며, 근본 해결은 설치 PC의 정책 예외 또는 코드 서명입니다.
 - **HTTPS 미지원**: 설계상 HTTP 사내망 운영입니다. 세션 쿠키는 `Secure` 속성 없이 발급됩니다.
-- **mode 변경은 재시작 필요**: 실행 중 `mode`를 바꾸면 서버의 바인딩 주소와 앱의 인증 방식이 어긋날 수 있습니다. 바꾼 뒤 반드시 다시 시작하세요.
+- **mode 변경은 재시작 필요**: 운영 서버는 시작할 때의 mode로 계속 동작합니다. 바꾼 mode는 다시 시작해야 적용됩니다.
 - **개발 서버**(`npm run dev`)는 접속 허용 검사·바인딩 설정을 적용하지 않습니다.
 - **모델 목록**(`config/models.jsonc`)은 처음 실행 때만 DB로 옮겨집니다. 이후 새 모델은 **관리 → 모델 관리 → [폴더 스캔]** 으로 등록하세요.
 - **평가 세트**(`eval/`)와 평가용 문서는 가상의 예시입니다. 실제 업무 문서·질문(세트당 20~50문항)으로 바꿔야 의미 있는 점수가 나옵니다.

@@ -31,6 +31,10 @@ export interface CompletionStatus {
   modelName: string | null;
   baseUrl: string;
   lastError: string | null;
+  /** 실행 중인 자동완성 서버의 동시 처리 수(--parallel). 관리 모드에서 실행 중이 아니면 null */
+  runningSlots: number | null;
+  /** 설정의 completion.slots가 실행 중인 서버와 달라 자동완성 서버를 다시 시작해야 하는지 */
+  restartRequired: boolean;
 }
 
 /** 자동완성 요청 (OpenAI /v1/completions에서 변환) */
@@ -92,6 +96,12 @@ export class CompletionService {
   private readonly queue: InferenceQueue;
   /** 현재 실행 중인 자동완성 서버의 API 키 (실행마다 새로 만든다) */
   private currentApiKey: string | null = null;
+  /**
+   * 실행 중인 자동완성 서버를 띄울 때 쓴 슬롯 수(--parallel). 관리 모드에서 대기열 크기·id_slot 범위의 기준이다.
+   * 실행 중 설정의 completion.slots를 바꿔도 서버의 --parallel은 그대로이므로, 설정값을 따라가면
+   * 서버에 없는 id_slot을 보내게 된다. 다시 시작할 때까지 이 값을 쓴다.
+   */
+  private launchedSlots: number | null = null;
 
   constructor(
     private readonly configService: ConfigService,
@@ -138,6 +148,12 @@ export class CompletionService {
     } catch {
       modelName = null;
     }
+    const runningSlots = completion.manageProcess && this.process.running ? this.launchedSlots : null;
+    const restartRequired = runningSlots !== null && runningSlots !== completion.slots;
+    // 대시보드는 lastError를 보여 주므로, 다른 오류가 없으면 재시작 안내를 여기에 싣는다.
+    const restartNotice = restartRequired
+      ? `설정의 동시 처리 수(completion.slots=${completion.slots})가 실행 중인 자동완성 서버(${runningSlots})와 다릅니다. 자동완성 서버를 다시 시작해야 적용됩니다.`
+      : null;
     return {
       enabled: completion.enabled,
       state: completion.enabled ? this.state : "stopped",
@@ -145,7 +161,9 @@ export class CompletionService {
       modelId: completion.modelId,
       modelName,
       baseUrl: this.baseUrl,
-      lastError: this.lastError,
+      lastError: this.lastError ?? restartNotice,
+      runningSlots,
+      restartRequired,
     };
   }
 
@@ -165,6 +183,7 @@ export class CompletionService {
   async stop(): Promise<void> {
     await this.process.stop();
     this.state = "stopped";
+    this.launchedSlots = null;
   }
 
   /** 자동완성 llama-server 실행 */
@@ -181,13 +200,14 @@ export class CompletionService {
       const executable = preferred.map((dir) => llamaServerExecutable(dir)).find((exe) => fs.existsSync(exe));
       if (!executable) throw new AppError("NOT_FOUND", "llama-server 실행 파일이 없습니다(bin/ 확인).");
       const ctx = Math.min(completion.contextSize, model.maxContext);
+      const slots = completion.slots;
       const apiKey = createLlamaApiKey();
       const args = [
         "-m", this.modelService.resolveModelFile(model),
         "--host", config.runtime.host,
         "--port", String(completion.port),
-        "-c", String(ctx * completion.slots),
-        "--parallel", String(completion.slots),
+        "-c", String(ctx * slots),
+        "--parallel", String(slots),
         "-ngl", String(completion.gpuLayers),
         "-t", String(completion.threads),
         // 앞부분이 같은 요청이 반복되므로 KV 캐시 재사용
@@ -200,6 +220,9 @@ export class CompletionService {
       this.currentApiKey = apiKey;
       const result = await this.process.start(executable, args, this.baseUrl, config.runtime.loadTimeoutSec * 1_000);
       if (!result.ok) throw new AppError("RUNTIME_UNAVAILABLE", `자동완성 서버 시작 실패: ${result.message}`);
+      this.launchedSlots = slots;
+      // 처리 중인 요청이 없으면 바로 맞춘다. (있으면 complete()가 한가할 때 맞춘다)
+      if (this.queue.stats.running === 0) this.queue.resize(slots);
       this.state = "ready";
     } catch (error) {
       this.state = "error";
@@ -235,8 +258,11 @@ export class CompletionService {
     }
 
     const { completion } = this.configService.get();
-    // 설정에서 슬롯 수를 바꿨으면 처리 중인 요청이 없을 때 맞춘다.
-    if (this.queue.stats.capacity !== completion.slots && this.queue.stats.running === 0) this.queue.resize(completion.slots);
+    // 대기열 크기(= id_slot 범위)는 실제 서버의 --parallel에 맞춘다.
+    //   관리 모드: 서버를 띄울 때 쓴 슬롯 수 (설정을 바꿔도 재시작 전까지 그대로 – getStatus()가 재시작 필요를 알린다)
+    //   외부 서버: 서버 설정을 알 수 없으므로 completion.slots를 따른다.
+    const slots = completion.manageProcess ? (this.launchedSlots ?? completion.slots) : completion.slots;
+    if (this.queue.stats.capacity !== slots && this.queue.stats.running === 0) this.queue.resize(slots);
     let ticket;
     try {
       ticket = await this.queue.acquire(signal, completion.maxQueueWaitMs);

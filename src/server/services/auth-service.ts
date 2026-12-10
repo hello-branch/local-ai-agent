@@ -81,13 +81,35 @@ export class AuthService {
     });
   }
 
-  /** 단일 사용자 모드에서 쓰는 기본 관리자 */
+  /**
+   * 단일 사용자 모드(화면·IDE)와 설정 파일 API 키(gateway.apiKeySha256)가 쓰는 관리자
+   * 활성 관리자(role=admin, 비활성 아님)만 고른다. 이름이 admin인 계정을 우선하고, 없으면 가장 먼저 만든 활성 관리자.
+   * (다중 모드에서 강등·비활성화된 admin 계정이 전체 권한으로 계속 쓰이던 문제 수정)
+   * 활성 관리자는 UserService가 마지막 한 명을 강등·비활성화하지 못하게 막으므로 보통 항상 있다.
+   */
   localAdmin(): AuthUser {
-    const admin =
-      this.users.findByUsername(DEFAULT_ADMIN_USERNAME) ??
-      this.users.list().find((u) => u.role === "admin" && !u.disabled);
-    if (!admin) throw new AppError("INTERNAL_ERROR", "관리자 계정을 찾을 수 없습니다.");
+    const active = this.users.list().filter((u) => u.role === "admin" && !u.disabled);
+    const admin = active.find((u) => u.username === DEFAULT_ADMIN_USERNAME) ?? active[0];
+    if (!admin) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "사용할 수 있는 관리자 계정이 없습니다(모든 관리자가 강등·비활성화됨). 다중 사용자 모드에서 서버 PC(127.0.0.1)로 접속해 최초 관리자 설정을 다시 하세요.",
+      );
+    }
     return toAuthUser(admin);
+  }
+
+  /**
+   * 최초 관리자 설정에서 비밀번호를 받을 계정
+   * scripts/lib/admin-reset.mjs의 setupTarget과 같은 규칙: 관리자 중 admin → 활성 관리자 → 첫 관리자.
+   * 설정하면서 비활성 상태를 풀어 주므로 비활성 관리자도 대상이 될 수 있다(강등된 일반 사용자는 제외).
+   */
+  private setupTarget(): AuthUser {
+    const admins = this.users.list().filter((u) => u.role === "admin");
+    const target =
+      admins.find((u) => u.username === DEFAULT_ADMIN_USERNAME) ?? admins.find((u) => !u.disabled) ?? admins[0];
+    if (!target) throw new AppError("INTERNAL_ERROR", "관리자 계정을 찾을 수 없습니다.");
+    return toAuthUser(target);
   }
 
   /** 최초 설정이 필요한지 (비밀번호가 있는 활성 관리자가 없음) */
@@ -102,7 +124,7 @@ export class AuthService {
   async setupAdmin(displayName: string, password: string, ip: string): Promise<{ token: string; user: AuthUser }> {
     if (!this.needsSetup()) throw new AppError("CONFLICT", "이미 관리자 비밀번호가 설정되어 있습니다.");
     if (!isLoopback(ip)) throw new AppError("UNAUTHORIZED", "최초 관리자 설정은 서버 PC(127.0.0.1)에서만 할 수 있습니다.");
-    const admin = this.localAdmin();
+    const admin = this.setupTarget();
     this.users.update(admin.id, { displayName, passwordHash: await hashPassword(password), disabled: false });
     this.audit.add({ userId: admin.id, kind: "auth", action: "setup_admin", ok: true, ip });
     return { token: this.createSession(admin.id, ip), user: { ...admin, displayName } };

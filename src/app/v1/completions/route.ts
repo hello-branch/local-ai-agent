@@ -26,7 +26,8 @@ export async function POST(request: Request): Promise<Response> {
   const startedAt = Date.now();
   try {
     const { gatewayService, completionService, usageService, configService } = getContainer();
-    const principal = gatewayService.authorize(request.headers.get("authorization"), clientKeyOf(request));
+    // 자동완성은 키 입력마다 요청하므로 채팅과 별도의 분당 요청 수 상한(completion.maxRequestsPerMinute)으로 센다.
+    const principal = gatewayService.authorize(request.headers.get("authorization"), clientKeyOf(request), "completion");
     gatewayService.requireScope(principal, "models:completion");
     usageService.assertWithinQuota(principal.user);
 

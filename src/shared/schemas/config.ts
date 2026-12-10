@@ -157,7 +157,7 @@ export const gatewaySchema = z.object({
   requireApiKey: z.boolean().default(false),
   /** 허용 API 키의 SHA-256 해시 목록. `npm run gen:apikey`로 생성한다. 원문 키는 저장하지 않는다. */
   apiKeySha256: z.array(z.string().regex(/^[a-f0-9]{64}$/)).default([]),
-  /** API 키(또는 IP)별 분당 요청 수 상한 */
+  /** API 키(또는 IP)별 분당 요청 수 상한 (코드 자동완성은 completion.maxRequestsPerMinute로 따로 센다) */
   maxRequestsPerMinute: z.number().int().min(1).max(600).default(30),
   /** 요청 1건의 입력 토큰 추정치 상한. 넘으면 400 오류로 거부한다. */
   maxPromptTokens: z.number().int().min(1_000).max(128_000).default(12_000),
@@ -223,8 +223,16 @@ export const completionSchema = z.object({
   maxQueueWaitMs: z.number().int().min(50).max(5_000).default(500),
   /** 요청 1건 제한 시간(ms) */
   requestTimeoutMs: z.number().int().min(500).max(60_000).default(8_000),
-  /** 동시 처리 수 (자동완성 서버의 --parallel) */
+  /**
+   * 동시 처리 수 (자동완성 서버의 --parallel).
+   * 실행 중인 서버에는 바로 적용되지 않는다. 바꾼 뒤 자동완성 서버를 다시 시작해야 한다.
+   */
   slots: z.number().int().min(1).max(4).default(1),
+  /**
+   * /v1/completions의 API 키(또는 IP)별 분당 요청 수 상한.
+   * 탭 자동완성은 글자를 입력할 때마다 요청하므로 gateway.maxRequestsPerMinute(채팅·IDE Agent·MCP)와 따로 센다.
+   */
+  maxRequestsPerMinute: z.number().int().min(1).max(3_000).default(300),
 });
 
 // -----------------------------------------------------------------------------

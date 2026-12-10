@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import fs from "node:fs/promises";
 import { getAppRoot } from "../../app-paths";
+import { loadCanvas } from "../../native/native-module";
 import path from "node:path";
 import type { ParsedDocument, ParseOptions } from "./types";
 
@@ -165,7 +166,8 @@ async function renderOpenedPage(pdf: OpenedPdf, pageNo: number, dpi: number): Pr
   const page = await pdf.getPage(pageNo);
   try {
     const viewport = page.getViewport({ scale: dpi / 72 });
-    const { createCanvas } = await import("@napi-rs/canvas");
+    // 네이티브 모듈이라 처음 그릴 때 불러온다. 차단·누락 시 원인을 알 수 있는 오류로 바뀐다.
+    const { createCanvas } = await loadCanvas();
     const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
     const context = canvas.getContext("2d");
     // 투명 배경은 OCR 정확도를 떨어뜨리므로 흰 바탕을 깐다.

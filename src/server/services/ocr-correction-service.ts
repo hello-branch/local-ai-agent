@@ -16,9 +16,9 @@
  * - VLM도 틀릴 수 있다(특히 숫자·고유명사). 그래서 두 결과가 다르면 자동 채택하지 않는다.
  * - 페이지마다 수십 초 이상 걸릴 수 있어 한 번에 몇 장씩만 처리한다.
  */
-import sharp from "sharp";
 import { renderSourceImage } from "../documents/ocr/page-image";
 import { errorMessage } from "../errors";
+import { loadSharp } from "../native/native-module";
 import type { LlmProvider } from "../providers/llm-provider";
 import type { InferenceQueue } from "../queue/inference-queue";
 import type { DocumentRepository, VlmCandidate, VlmCounts } from "../repositories/document-repository";
@@ -198,6 +198,7 @@ export class OcrCorrectionService {
     const ticket = await this.queue.acquire(signal, 30_000, undefined, { userId: "system:ocr-vlm", priority: "background" });
     try {
       const original = await renderSourceImage(source, 200);
+      const sharp = await loadSharp();
       const jpeg = await sharp(original)
         .flatten({ background: "#ffffff" })
         .resize({ width: vlm.imageMaxPx, height: vlm.imageMaxPx, fit: "inside", withoutEnlargement: true })

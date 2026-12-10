@@ -215,10 +215,13 @@ export class GatewayService {
   /**
    * 요청 인증. Authorization: Bearer <키>
    * @param ip 접속자 IP (요청 수 집계·사용량 기록)
+   * @param bucket 요청 수를 셀 묶음. 코드 자동완성(/v1/completions)은 글자를 입력할 때마다 요청하므로
+   *               채팅·IDE Agent·MCP와 따로 센다(completion.maxRequestsPerMinute). 자동완성이 많아도
+   *               같은 키의 채팅 요청이 429로 막히지 않는다.
    * @returns 요청 주체 (사용자·권한)
    */
-  authorize(authorizationHeader: string | null, ip: string): GatewayPrincipal {
-    const { gateway } = this.configService.get();
+  authorize(authorizationHeader: string | null, ip: string, bucket: "default" | "completion" = "default"): GatewayPrincipal {
+    const { gateway, completion } = this.configService.get();
     if (!gateway.enabled) throw new AppError("NOT_FOUND", "IDE 게이트웨이가 꺼져 있습니다(설정 gateway.enabled).");
 
     const token = authorizationHeader?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || null;
@@ -237,8 +240,10 @@ export class GatewayService {
     }
 
     // API 키가 있으면 키 기준, 없으면 IP 기준으로 요청 수를 센다.
-    const rateKey = token ? `key:${createHash("sha256").update(token).digest("hex").slice(0, 16)}` : `ip:${ip}`;
-    const verdict = this.rateLimiter.hit(rateKey, gateway.maxRequestsPerMinute);
+    const subject = token ? `key:${createHash("sha256").update(token).digest("hex").slice(0, 16)}` : `ip:${ip}`;
+    const rateKey = `${bucket}:${subject}`;
+    const limit = bucket === "completion" ? completion.maxRequestsPerMinute : gateway.maxRequestsPerMinute;
+    const verdict = this.rateLimiter.hit(rateKey, limit);
     if (!verdict.allowed) {
       throw new AppError("RATE_LIMITED", `요청이 너무 많습니다. ${verdict.retryAfterSec}초 뒤에 다시 시도하세요.`, {
         retryAfterSec: verdict.retryAfterSec,
@@ -394,13 +399,28 @@ export class GatewayService {
     const decoder = new TextDecoder();
     let tail = "";
     const status = response.status;
+    /**
+     * 슬롯 반납·사용량 기록은 정확히 한 번만 한다.
+     * IDE가 스트림을 끊으면 cancel()이 먼저 499로 기록하고, 대기 중이던 read()가 done으로 끝나거나
+     * 이미 닫힌 controller에 close/enqueue하다 오류가 나도 다시 기록하지 않는다(일일 한도 이중 집계 방지).
+     */
+    let finished = false;
+    const finish = (finalStatus: number): boolean => {
+      if (finished) return false;
+      finished = true;
+      ticket.release();
+      onDone(finalStatus, tail);
+      return true;
+    };
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
+        if (finished) return;
         try {
           const { value, done } = await reader.read();
+          // 읽는 동안 취소되었으면 controller에 손대지 않는다(이미 닫힘).
+          if (finished) return;
           if (done) {
-            ticket.release();
-            onDone(status, tail);
+            finish(status);
             controller.close();
             return;
           }
@@ -408,14 +428,11 @@ export class GatewayService {
           tail = (tail + decoder.decode(value, { stream: true })).slice(-8_192);
           controller.enqueue(value);
         } catch (error) {
-          ticket.release();
-          onDone(500, tail);
-          controller.error(error);
+          if (finish(500)) controller.error(error);
         }
       },
       async cancel() {
-        ticket.release();
-        onDone(499, tail);
+        finish(499);
         await reader.cancel().catch(() => undefined);
       },
     });

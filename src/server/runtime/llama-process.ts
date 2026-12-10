@@ -21,6 +21,28 @@ const OOM_PATTERNS = [/out of memory/i, /cudaMalloc failed/i, /failed to allocat
 
 export type LaunchResult = { ok: true } | { ok: false; oom: boolean; message: string };
 
+/** Windows 애플리케이션 제어(스마트 앱 컨트롤·WDAC) 차단으로 실행하지 못했을 때 덧붙이는 안내 */
+export const APP_CONTROL_HINT =
+  "Windows 스마트 앱 컨트롤·WDAC가 llama-server.exe를 차단했을 수 있습니다. 이벤트 뷰어 CodeIntegrity 이벤트 3077을 확인하세요";
+
+/** 실행 오류(spawn error)가 애플리케이션 제어 차단으로 보이는지 */
+export function looksAppControlSpawnError(error: Error): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  // 차단된 실행 파일은 CreateProcess 실패로 "spawn UNKNOWN"(errno -4094)·EPERM·EACCES가 된다.
+  if (code === "UNKNOWN" || code === "EPERM" || code === "EACCES") return true;
+  return /Application Control|0x800711C7|blocked/i.test(error.message);
+}
+
+/**
+ * 시작 직후 종료 코드가 차단·이미지 무결성 오류인지 (Windows)
+ *   0xC0000428 (3221226536) STATUS_INVALID_IMAGE_HASH – 서명·해시 검증 실패
+ *   0x800711C7 (2147946951) – "An Application Control policy has blocked this file"
+ */
+const APP_CONTROL_EXIT_CODES = new Set([0xc0000428, 0x800711c7, -1073740760, -2147020345]);
+export function looksAppControlExitCode(code: number | null): boolean {
+  return code !== null && APP_CONTROL_EXIT_CODES.has(code);
+}
+
 /** 모든 LlamaProcess 인스턴스 (Node 종료 시 한꺼번에 정리) */
 const instances = new Set<LlamaProcess>();
 let exitHookRegistered = false;
@@ -133,7 +155,8 @@ export class LlamaProcess {
       };
 
       child.on("error", (error) => {
-        finish({ ok: false, oom: false, message: `llama-server 실행 실패: ${error.message}` });
+        const hint = looksAppControlSpawnError(error) ? ` (${APP_CONTROL_HINT})` : "";
+        finish({ ok: false, oom: false, message: `llama-server 실행 실패: ${error.message}${hint}` });
       });
 
       child.on("exit", (code, signal) => {
@@ -143,7 +166,9 @@ export class LlamaProcess {
           finish({
             ok: false,
             oom: sawOom,
-            message: `llama-server가 모델 로드 중 종료되었습니다(code=${code ?? "null"}, signal=${signal ?? "null"}). 최근 로그를 확인하세요.`,
+            message:
+              `llama-server가 모델 로드 중 종료되었습니다(code=${code ?? "null"}, signal=${signal ?? "null"}). 최근 로그를 확인하세요.` +
+              (looksAppControlExitCode(code) ? ` (${APP_CONTROL_HINT})` : ""),
           });
           return;
         }

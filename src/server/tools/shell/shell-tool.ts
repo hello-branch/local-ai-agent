@@ -17,6 +17,16 @@ interface ShellState {
   cwd: string;
 }
 
+/**
+ * "이 세션 동안 허용"의 키.
+ * - 실행 위치는 모델이 준 상대 경로(".")가 아니라 판정된 절대 경로를 쓴다.
+ *   같은 탭에서 작업 폴더를 바꾸면 다른 키가 되어 다시 승인을 받는다.
+ * - argv는 JSON으로 직렬화한다. 공백으로 이으면 `foo "a b"`와 `foo a b`가 같은 키가 된다.
+ */
+export function shellGrantKey(argv: readonly string[], resolvedCwd: string): string {
+  return `shell:${JSON.stringify(argv)}@${resolvedCwd}`;
+}
+
 export const runShellTool = defineTool({
   name: "run_shell",
   description:
@@ -54,7 +64,7 @@ export const runShellTool = defineTool({
         reason: reason ?? null,
         ruleId: decision.ruleId,
         allowSessionScope: true,
-        grantKey: `shell:${decision.argv.join(" ")}@${cwd}`,
+        grantKey: shellGrantKey(decision.argv, decision.cwd),
       },
     };
   },

@@ -597,18 +597,28 @@ export class AgentService {
    */
   private async callModel(
     state: RunState,
-    options: { useTools: boolean; streamToUser: boolean; signal?: AbortSignal; maxTokens?: number; extraUserMessage?: string },
+    options: {
+      useTools: boolean;
+      streamToUser: boolean;
+      signal?: AbortSignal;
+      maxTokens?: number;
+      extraUserMessage?: string;
+      /** LLM 요약 압축을 건너뛴다 (gracefulStop 요약: 제한 시간 안에 LLM 호출 1회로 끝내기 위해) */
+      skipCompression?: boolean;
+    },
   ): Promise<ChatResult> {
     const { guard, events } = state;
     const config = this.configService.get();
     const jsonMode = state.model.toolCallMode === "json_schema";
     const contextSize = Math.min(config.llm.contextSize, state.model.maxContext);
+    const signal = options.signal ?? state.runSignal;
 
     // 0) [Phase 4] 프롬프트가 기준을 넘으면 오래된 대화·Tool 결과를 LLM으로 요약한다.
-    if (config.context.compression && state.compressionFailures < 2) {
+    if (config.context.compression && state.compressionFailures < 2 && !options.skipCompression) {
       const estimated = estimatePromptTokens([state.system, ...state.history, ...state.work], state.toolDefinitions);
       if (estimated > contextSize * config.context.triggerRatio) {
-        await this.compressContext(state, contextSize);
+        // 이번 호출의 신호를 그대로 쓴다. 실행 신호(runSignal)는 시간 초과 후 이미 중단돼 있을 수 있다.
+        await this.compressContext(state, contextSize, signal);
       }
     }
     const toolDefinitions = options.useTools ? state.toolDefinitions : [];
@@ -647,7 +657,7 @@ export class AgentService {
           ? { tools: toolDefinitions }
           : {}),
       maxTokens,
-      signal: options.signal ?? state.runSignal,
+      signal,
       onDelta: options.streamToUser ? (text) => events.push({ type: "assistant_delta", text }) : undefined,
     });
   }
@@ -715,7 +725,7 @@ export class AgentService {
    * [Phase 4] 컨텍스트 요약 압축 (설계서 §5.3)
    * 실패해도 예외를 던지지 않는다(사용자 중지·시간 초과 제외). 다음 단계의 생략·제거 방식이 대신 동작한다.
    */
-  private async compressContext(state: RunState, contextSize: number): Promise<void> {
+  private async compressContext(state: RunState, contextSize: number, signal: AbortSignal): Promise<void> {
     const options = this.configService.get().context;
     const plan = planCompression(state.history, state.work, options, state.archive);
     if (!plan) return;
@@ -735,7 +745,7 @@ export class AgentService {
         messages,
         jsonSchema: compressionSchema(plan.toolTargets.map((t) => t.ref)),
         maxTokens: options.summaryMaxTokens,
-        signal: state.runSignal,
+        signal,
       });
       const parsed = parseCompression(result.content);
       if (!parsed) throw new Error("요약 응답 형식이 올바르지 않습니다.");
@@ -758,7 +768,7 @@ export class AgentService {
       ].filter(Boolean);
       state.events.push({ type: "warning", message: `대화가 길어 요약해 이어서 진행합니다 (요약: ${parts.join(", ")}).` });
     } catch (error) {
-      if (state.runSignal.aborted) throw error;
+      if (signal.aborted) throw error;
       state.compressionFailures += 1;
       console.warn("[agent] 컨텍스트 요약 실패:", errorMessage(error));
     }
@@ -772,6 +782,7 @@ export class AgentService {
     events.push({ type: "warning", message: `${STOP_REASON_LABELS[reason]} → 지금까지의 결과를 정리합니다.` });
 
     // 실행 시간 초과 후에도 요약할 수 있도록, 사용자 중지 + 요약 전용 제한 시간만 적용한다.
+    // LLM 압축은 건너뛰고(요약 제한 시간 안에 호출 1회) 넘치는 부분은 fitToContext의 생략·제거로 맞춘다.
     const signal = AbortSignal.any([state.userSignal, AbortSignal.timeout(agentConfig.gracefulStopTimeoutSec * 1_000)]);
     const jsonMode = state.model.toolCallMode === "json_schema";
 
@@ -783,6 +794,7 @@ export class AgentService {
       signal,
       maxTokens: agentConfig.gracefulStopMaxTokens,
       extraUserMessage: buildGracefulStopPrompt(STOP_REASON_LABELS[reason]),
+      skipCompression: true,
     });
 
     let text = result.content;
