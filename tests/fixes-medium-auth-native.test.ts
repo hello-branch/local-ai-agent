@@ -235,6 +235,7 @@ describe("E-1 네이티브 모듈 지연 로드", () => {
     const missing = Object.assign(new Error("spawn C:\\bin\\llama-server.exe ENOENT"), { code: "ENOENT" });
     expect(looksAppControlSpawnError(missing)).toBe(false);
     expect(looksAppControlExitCode(3221226536)).toBe(true); // 0xC0000428
+    expect(looksAppControlExitCode(3236495362)).toBe(true); // 0xC0E90002 (스마트 앱 컨트롤 정책 위반)
     expect(looksAppControlExitCode(1)).toBe(false);
     expect(looksAppControlExitCode(null)).toBe(false);
     expect(APP_CONTROL_HINT).toContain("CodeIntegrity 이벤트 3077");

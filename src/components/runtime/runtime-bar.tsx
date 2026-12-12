@@ -158,7 +158,14 @@ export function RuntimeBar() {
       {/* 오류 + 최근 로그 */}
       {(error || status?.lastError) && (
         <div className="mx-auto max-w-7xl px-4 pb-2.5">
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div
+            className={
+              // 준비 완료 상태의 lastError는 실패가 아니라 안내다(예: GPU 대신 CPU로 실행, 이전 모델로 복구).
+              !error && status?.state === "ready"
+                ? "rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+                : "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            }
+          >
             {error ?? status?.lastError}
             {status && status.recentLogs.length > 0 && (
               <details className="mt-1 text-xs text-foreground">

@@ -5,6 +5,8 @@
  *   - 모드(fast/quality)에 맞는 모델로 llama-server 실행 (프로세스 자체는 LlamaProcess가 관리)
  *   - 하드웨어 감지 → 백엔드(CPU/CUDA) 선택 → GPU 레이어 자동 계산 → RAM 가드
  *   - GPU 메모리 부족으로 실패하면 GPU 레이어를 줄여 자동 재시도
+ *   - backend=auto에서 CUDA 빌드가 다른 이유(보안 차단·DLL 누락·드라이버 문제 등)로 실패하면 CPU 빌드로 다시 실행
+ *     (드라이버가 CUDA 12를 지원하지 않는 것이 확실하면 처음부터 CPU 빌드를 쓴다)
  *
  * 두 가지 운영 방식 (설정 runtime.manageProcess)
  *   - true  : 이 서비스가 llama-server를 직접 띄우고 끈다. (운영 기본)
@@ -27,7 +29,7 @@ import type { ModelInfo } from "@/shared/schemas/model";
 import type { HardwareInfo, RuntimeState, RuntimeStatus } from "@/shared/types/runtime";
 import { AppError, errorMessage } from "../errors";
 import type { InferenceQueue } from "../queue/inference-queue";
-import { probeHardware } from "../runtime/hardware-probe";
+import { driverSupportsCuda12, probeHardware } from "../runtime/hardware-probe";
 import { LlamaProcess, llamaServerExecutable } from "../runtime/llama-process";
 import { buildLlamaServerArgs, createLlamaApiKey, formatArgsForLog } from "../runtime/llama-server-args";
 import { checkRamBudget, kvCacheBytes, planGpuLayers } from "../runtime/memory-planner";
@@ -305,12 +307,24 @@ export class RuntimeService {
     const modelFile = this.modelService.resolveModelFile(model);
     const modelFileBytes = model.fileSizeBytes ?? fs.statSync(modelFile).size;
 
-    // 1) 백엔드 선택: auto면 NVIDIA GPU + CUDA 빌드가 모두 있을 때만 cuda
+    // 1) 백엔드 선택: auto면 NVIDIA GPU + CUDA 빌드가 모두 있고 드라이버가 CUDA 12를 지원할 때만 cuda
     const cudaExe = llamaServerExecutable(paths.cudaBinDir);
     const cpuExe = llamaServerExecutable(paths.cpuBinDir);
-    const backend: "cpu" | "cuda" =
-      config.runtime.backend === "auto" ? (hardware.gpu && fs.existsSync(cudaExe) ? "cuda" : "cpu") : config.runtime.backend;
-    const executable = backend === "cuda" ? cudaExe : cpuExe;
+    const autoBackend = config.runtime.backend === "auto";
+    /** GPU를 쓰지 못하고 CPU로 실행하게 된 이유 (성공해도 화면에 안내로 남긴다) */
+    let gpuNotice: string | null = null;
+    let backend: "cpu" | "cuda" = config.runtime.backend === "cuda" ? "cuda" : "cpu";
+    if (autoBackend && hardware.gpu && fs.existsSync(cudaExe)) {
+      if (driverSupportsCuda12(hardware.gpu.driverVersion)) {
+        backend = "cuda";
+      } else {
+        gpuNotice =
+          `NVIDIA 드라이버 ${hardware.gpu.driverVersion}은(는) CUDA 12를 지원하지 않아 CPU로 실행합니다. ` +
+          "GPU(" + hardware.gpu.name + ")를 쓰려면 드라이버를 527.41 이상으로 업데이트하세요.";
+        this.process.appendLog(`[agent] ${gpuNotice}`);
+      }
+    }
+    let executable = backend === "cuda" ? cudaExe : cpuExe;
     if (!fs.existsSync(executable)) {
       throw new AppError("NOT_FOUND", `llama-server 실행 파일이 없습니다: ${executable} (bin/README.md의 반입 안내 참고)`);
     }
@@ -404,13 +418,33 @@ export class RuntimeService {
         }
         this.loaded = { info: model, mode, backend, nGpuLayers, contextPerSlot, slots, vision: mmprojFile !== null };
         this.state = "ready";
+        // GPU 대신 CPU로 실행하게 되었으면 화면(lastError)에 이유를 남긴다. (느린 이유를 사용자가 알 수 있게)
+        if (gpuNotice) this.lastError = gpuNotice;
         this.process.appendLog(`[agent] 모델 준비 완료: ${model.displayName}`);
         return;
       }
 
       const canRetry =
         autoLayers && backend === "cuda" && nGpuLayers > 0 && result.oom && attempt < config.runtime.maxLoadRetries;
-      if (!canRetry) throw new AppError("RUNTIME_UNAVAILABLE", result.message);
+      if (!canRetry) {
+        // backend=auto에서 CUDA 빌드가 실패하면(보안 차단·DLL 누락·드라이버 문제·재시도 소진 등) CPU 빌드로 한 번 더 실행한다.
+        // backend=cuda로 직접 지정했다면 사용자가 GPU를 원한 것이므로 대체하지 않고 실패로 알린다.
+        if (autoBackend && backend === "cuda" && fs.existsSync(cpuExe)) {
+          gpuNotice = `GPU(CUDA) 실행에 실패해 CPU로 실행합니다. 원인: ${result.message}`;
+          this.process.appendLog(`[agent] ${gpuNotice}`);
+          backend = "cpu";
+          executable = cpuExe;
+          nGpuLayers = 0;
+          // 모든 가중치가 CPU RAM으로 오므로 다시 확인한다. 부족하면 두 원인을 함께 알린다.
+          try {
+            assertRamBudget(0);
+          } catch (error) {
+            throw new AppError("RUNTIME_UNAVAILABLE", `${result.message} / CPU로 대체 실행 불가: ${errorMessage(error)}`);
+          }
+          continue;
+        }
+        throw new AppError("RUNTIME_UNAVAILABLE", result.message);
+      }
 
       // 999(전체 적재)였다면 실제 레이어 수부터 줄여 나간다.
       nGpuLayers = Math.max(0, Math.min(nGpuLayers, model.layerCount) - RETRY_LAYER_STEP);

@@ -36,9 +36,10 @@ export function looksAppControlSpawnError(error: Error): boolean {
 /**
  * 시작 직후 종료 코드가 차단·이미지 무결성 오류인지 (Windows)
  *   0xC0000428 (3221226536) STATUS_INVALID_IMAGE_HASH – 서명·해시 검증 실패
+ *   0xC0E90002 (3236495362) STATUS_SYSTEM_INTEGRITY_POLICY_VIOLATION – 스마트 앱 컨트롤·WDAC 정책 위반
  *   0x800711C7 (2147946951) – "An Application Control policy has blocked this file"
  */
-const APP_CONTROL_EXIT_CODES = new Set([0xc0000428, 0x800711c7, -1073740760, -2147020345]);
+const APP_CONTROL_EXIT_CODES = new Set([0xc0000428, 0x800711c7, 0xc0e90002, -1073740760, -2147020345, -1058471934]);
 export function looksAppControlExitCode(code: number | null): boolean {
   return code !== null && APP_CONTROL_EXIT_CODES.has(code);
 }

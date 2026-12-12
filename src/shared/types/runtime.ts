@@ -33,6 +33,8 @@ export interface HardwareInfo {
     totalVramBytes: number;
     /** 현재 사용 중인 VRAM (바이트) */
     usedVramBytes: number;
+    /** NVIDIA 드라이버 버전 (예: "537.58"). 확인하지 못하면 없음 */
+    driverVersion?: string;
   } | null;
 }
 
