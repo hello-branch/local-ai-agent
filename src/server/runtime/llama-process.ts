@@ -11,8 +11,9 @@
  * 로그: 최근 200줄은 메모리에(화면 표시), 전체는 data/logs/<이름>-YYYY-MM-DD.log 날짜별 파일에 남긴다.
  *       보존 기간(logs.retentionDays, 기본 5일)이 지난 파일은 log-retention.ts가 자동으로 지운다.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { DailyLogWriter } from "../logs/log-retention";
 
 const MAX_LOG_LINES = 200;
@@ -42,6 +43,12 @@ export function looksAppControlSpawnError(error: Error): boolean {
 const APP_CONTROL_EXIT_CODES = new Set([0xc0000428, 0x800711c7, 0xc0e90002, -1073740760, -2147020345, -1058471934]);
 export function looksAppControlExitCode(code: number | null): boolean {
   return code !== null && APP_CONTROL_EXIT_CODES.has(code);
+}
+
+/** 실행 자체가 실패했을 때의 결과 (차단으로 보이면 안내를 덧붙인다) */
+function spawnFailure(error: Error): LaunchResult {
+  const hint = looksAppControlSpawnError(error) ? ` (${APP_CONTROL_HINT})` : "";
+  return { ok: false, oom: false, message: `llama-server 실행 실패: ${error.message}${hint}` };
 }
 
 /** 모든 LlamaProcess 인스턴스 (Node 종료 시 한꺼번에 정리) */
@@ -125,12 +132,21 @@ export class LlamaProcess {
       // 날짜별 로그 파일 (자정이 지나면 다음 줄부터 새 파일)
       const logFile = new DailyLogWriter(this.getLogsDir, this.name);
 
-      const child = spawn(executable, args, {
-        // DLL(CUDA 런타임 등)을 실행 파일 폴더에서 찾도록 작업 폴더를 맞춘다.
-        cwd: path.dirname(executable),
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      let child: ChildProcessByStdio<null, Readable, Readable>;
+      try {
+        child = spawn(executable, args, {
+          // DLL(CUDA 런타임 등)을 실행 파일 폴더에서 찾도록 작업 폴더를 맞춘다.
+          cwd: path.dirname(executable),
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (error) {
+        // Node는 ENOENT·EACCES 등 일부만 "error" 이벤트로 알리고, 스마트 앱 컨트롤·WDAC 차단(UNKNOWN)은
+        // spawn()에서 바로 예외를 던진다. 실패 결과로 바꿔야 안내와 CPU 대체 실행이 동작한다.
+        logFile.end();
+        resolve(spawnFailure(error instanceof Error ? error : new Error(String(error))));
+        return;
+      }
       this.child = child;
 
       // llama-server는 진행 상황을 주로 stderr로 출력한다.
@@ -143,8 +159,8 @@ export class LlamaProcess {
           if (OOM_PATTERNS.some((pattern) => pattern.test(line))) sawOom = true;
         }
       };
-      child.stdout?.on("data", onData);
-      child.stderr?.on("data", onData);
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
 
       const finish = (result: LaunchResult) => {
         if (settled) return;
@@ -156,8 +172,12 @@ export class LlamaProcess {
       };
 
       child.on("error", (error) => {
-        const hint = looksAppControlSpawnError(error) ? ` (${APP_CONTROL_HINT})` : "";
-        finish({ ok: false, oom: false, message: `llama-server 실행 실패: ${error.message}${hint}` });
+        // 프로세스가 만들어지지 않았으면 exit 이벤트가 오지 않으므로 여기서 정리한다.
+        if (child.pid === undefined) {
+          logFile.end();
+          if (this.child === child) this.child = null;
+        }
+        finish(spawnFailure(error));
       });
 
       child.on("exit", (code, signal) => {
