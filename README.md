@@ -6,7 +6,7 @@
 - **하나의 앱**: Next.js 15 App Router 단일 앱 안에 웹 UI, Agent 서버, OpenAI 호환 IDE 게이트웨이, MCP 서버가 함께 들어 있습니다.
 - **폐쇄망 전제**: 외부 서비스 호출이 없고, 새 npm 의존성(특히 네이티브 모듈)을 최소화했습니다. SQLite는 `node:sqlite`, 비밀번호는 내장 scrypt, MCP는 직접 구현입니다.
 - **저사양 대상**: i7-8700K / RAM 16GB / GTX 1650 4GB에서 8B급 모델을 쓰도록 GPU 레이어 자동 계산, RAM 가드, 컨텍스트 요약 등을 갖췄습니다.
-- **설계 기준**: `docs/DESIGN.md`(v0.5). 현재 Phase 1~4와 후속 보안·운영 보강까지 구현되어 있습니다(아래 [구현 범위](#구현-범위-phase별)).
+- **설계 기준**: `docs/DESIGN.md`(v0.5). 현재 Phase 1~4가 구현되어 있습니다(아래 [구현 범위](#구현-범위-phase별)).
 
 ## 목차
 
@@ -145,7 +145,7 @@
 1. `npm ci` → `npm run build` → `npm run package -- --node <Portable Node.js 폴더>`
    - 선택: `--with-bin`(llama.cpp·Tesseract 포함), `--with-models`(GGUF 포함), `--zip`(zip 압축)
 2. 결과: `dist/local-ai-agent-<버전>/`
-   - `.next/standalone`(DuckDB·sharp·canvas 네이티브 모듈과 pdfjs 파일 포함), `start.bat`, `update.bat`, `reset-admin.bat`
+   - `.next/standalone`(DuckDB·sharp·canvas 네이티브 모듈과 pdfjs 파일 포함), `start.bat`, `update.bat`, `reset-admin.bat`, `diagnose.bat`
    - `manifest.json`: 파일별 SHA-256. 화면에 출력되는 **manifest.json의 SHA-256 값**을 반입 매체와 별도 경로로 전달해 위변조를 확인합니다.
    - `THIRD_PARTY_LICENSES.txt`: 포함된 npm 패키지 라이선스 목록. 첫 줄의 "[검토 필요]" 항목을 보안·법무 검토에 사용합니다.
 
@@ -186,6 +186,8 @@
 
 ## 문제 해결
 
+먼저 실행 환경 점검을 돌려 보세요: `npm run diagnose` (패키지: `diagnose.bat`). Node 버전, 폴더 구성(설정·모델·`llama-server.exe`), GPU·드라이버, 스마트 앱 컨트롤 상태와 CodeIntegrity 차단 기록, "인터넷에서 받은 파일" 표시, `llama-server.exe` 시험 실행(차단·DLL 누락·CPU 미지원 구분), 네이티브 모듈 로드, 포트, 최근 llama 로그, 브라우저 버전을 확인하고 항목별 해결 방법을 알려 줍니다. `--fix`를 붙이면 "인터넷에서 받은 파일" 표시 제거와 다른 PC에서 가져온 `.next` 개발 캐시 삭제를 자동으로 합니다.
+
 | 증상 | 원인과 조치 |
 |---|---|
 | 데이터 Tool·이미지 문서·스캔 PDF 처리가 "Windows 보안 정책…이 차단"으로 실패, 또는 [모델 시작]이 바로 실패 | Windows **스마트 앱 컨트롤**이 서명 없는 `duckdb.node`·sharp·canvas·`llama-server.exe`를 차단했을 수 있습니다. 이벤트 뷰어 → 응용 프로그램 및 서비스 로그 → Microsoft → Windows → CodeIntegrity → Operational에서 이벤트 3077을 확인하세요. 조치: 스마트 앱 컨트롤 끄기(Windows 보안 → 앱 및 브라우저 컨트롤) 또는 조직의 WDAC 정책에 설치 폴더 허용 규칙 추가. 네이티브 모듈은 처음 쓸 때 불러오므로, 하나가 막혀도 서버와 다른 기능(텍스트 문서·다른 Tool)은 계속 동작합니다. |
@@ -215,6 +217,7 @@
 | `npm run gen:apikey` | 설정 파일용 API 키와 해시 생성 (보통은 IDE 연동 화면에서 사용자가 직접 발급) |
 | `npm run gen:signkey` | 업데이트 패키지 서명 키(Ed25519) 생성 |
 | `npm run reset:admin` | 관리자 비밀번호 초기화 (서버를 끈 뒤 실행) |
+| `npm run diagnose` | 실행 환경 점검과 해결 방법 안내 (`-- --fix`: 자동 수정 가능한 항목 수정) |
 
 특정 테스트만: `npx vitest run tests/tools.test.ts` / `npx vitest run tests/tools.test.ts -t "이름"`
 
@@ -276,27 +279,29 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 
 | 기능 | 내용 | 주요 파일 |
 |---|---|---|
-| llama-server 관리 | 하드웨어 감지, CPU/CUDA 선택, GPU 레이어 자동 계산, RAM 가드, 메모리 부족 시 레이어 줄여 재시도 | `src/server/services/runtime-service.ts`, `src/server/runtime/*` |
+| llama-server 관리 | 하드웨어 감지(nvidia-smi를 PATH·드라이버 설치 위치에서 탐색, 드라이버 CUDA 12 지원 확인), CPU/CUDA 선택, GPU 레이어 자동 계산, RAM 가드, 메모리 부족 시 레이어 줄여 재시도, CUDA 실행 실패 시 CPU 빌드로 대체(backend=auto). 실행마다 무작위 `--api-key`(로그 마스킹), 외부 서버용 `externalApiKey`, 모델 전환 실패 시 이전 모델 복구 | `src/server/services/runtime-service.ts`, `src/server/runtime/*` |
 | 모델 정책 | 중국 모델·파생 모델·비허용 라이선스 차단 | `src/server/policy/model-policy-checker.ts` |
-| Agent 루프 | Tool 호출 반복, 네이티브 / JSON Schema 두 방식 지원, 자가 교정, 반복 감지 | `src/server/services/agent-service.ts`, `src/server/agent/*` |
+| Agent 루프 | Tool 호출 반복, 네이티브 / JSON Schema 두 방식 지원, 자가 교정, A,B,A,B 반복 감지, 사용자별 동시 실행 자리 선예약, JSON 모드 Tool 결과의 프롬프트 주입 방지 | `src/server/services/agent-service.ts`, `src/server/agent/*` |
 | 실행 상한 | 반복 횟수, 토큰(응답당·생성·누적), 실행 시간, Tool 호출 수, 상한 도달 시 요약(gracefulStop) | `src/server/agent/run-guard.ts` |
-| 데이터·파일 Tool | 현재 시간, 계산기, 파일 목록·읽기, 코드 검색, 데이터 구조 확인·SQL 질의(DuckDB). DuckDB는 처음 쓸 때 불러오고(실패해도 서버·다른 Tool 정상), 확장 자동 설치·원격 파일 시스템을 막아 인터넷에 접근하지 않음 | `src/server/tools/*`, `src/server/tools/data/duckdb-session.ts` |
-| IDE 게이트웨이 | OpenAI 호환 `/v1/models`, `/v1/chat/completions` (패스스루 + Tool 호출 변환) | `src/server/services/gateway-service.ts` |
+| 데이터·파일 Tool | 현재 시간, 계산기, 파일 목록·읽기, 코드 검색(`search_code` 정규식은 Worker에서 실행해 ReDoS 차단), 데이터 구조 확인·SQL 질의(DuckDB). DuckDB는 처음 쓸 때 불러오고(실패해도 서버·다른 Tool 정상), 확장 자동 설치·원격 파일 시스템을 막아 인터넷에 접근하지 않음 | `src/server/tools/*`, `src/server/tools/builtin/regex-worker.ts`, `src/server/tools/data/duckdb-session.ts` |
+| IDE 게이트웨이 | OpenAI 호환 `/v1/models`, `/v1/chat/completions` (허용 목록 필드만 넘기는 패스스루 + Tool 호출 변환) | `src/server/services/gateway-service.ts` |
 
 ### Phase 2 – 문서·승인·IDE
 
 | 기능 | 내용 | 주요 파일 |
 |---|---|---|
-| 문서 수집 | TXT/MD/코드(UTF-8·CP949·UTF-16), PDF, DOCX, XLSX, PPTX, **HWPX**, 이미지 → 페이지 → 청크 → 색인 (백그라운드 대기열) | `src/server/services/document-service.ts`, `src/server/documents/*` |
+| 문서 수집 | TXT/MD/코드(UTF-8·CP949·UTF-16), PDF, DOCX, XLSX, PPTX, **HWPX**, 이미지 → 페이지 → 청크 → 색인 (백그라운드 대기열). 같은 문서 동시 처리 방지, 청크별 임베딩 모델 기록(DB v4) | `src/server/services/document-service.ts`, `src/server/documents/*` |
+| 업로드·압축 폭탄 방어 | multipart를 임시 파일(`data/tmp/uploads`)로 흘려 받고 파일당 크기·파일 수·요청 전체 한도를 넘는 즉시 중단. DOCX·XLSX·PPTX·HWPX(ZIP)는 풀기 전에 원본 크기를 확인하고 필요한 항목만 풀기 | `src/server/http/multipart-upload.ts`, `src/server/documents/parsers/zip-guard.ts` |
 | OCR | 스캔 페이지 자동 판별 → 300DPI 렌더링 → 전처리 → Tesseract → 신뢰도 낮으면 "검토 필요" + 검토 화면 | `src/server/services/ocr-service.ts`, `src/components/documents/ocr-review.tsx` |
-| 하이브리드 검색 | 단어(조사 대응 접두어) + 3글자 + 의미(임베딩) 검색을 RRF로 병합 | `src/server/services/search-service.ts` |
+| 하이브리드 검색 | 단어(조사 대응 접두어) + 3글자 + 의미(임베딩) 검색을 RRF로 병합. 의미 검색은 현재 모델 벡터를 연속 행렬로 캐시해 top-k 선택 | `src/server/services/search-service.ts` |
 | 인용 | 실행 안에서 고유한 [n] 번호, 답변의 없는 번호 경고, 출처 목록 표시 | `src/server/agent/citation-registry.ts` |
 | 임베딩 서버 | 임베딩용 llama-server를 필요할 때 자동 실행 (CPU 전용) | `src/server/services/embedding-service.ts` |
 | 승인 | 파일 수정(diff)·새 파일·쉘 명령을 사용자가 확인 후 실행. 이번만/세션 동안(같은 명령·같은 작업 폴더)/거부, 시간 초과 시 자동 거부 | `src/server/services/approval-service.ts`, `src/components/chat/approval-card.tsx` |
 | 쓰기 Tool | `propose_patch`(원문→새 내용 교체, diff 표시), `write_file`, 적용 전 원본 백업 | `src/server/tools/write/write-tools.ts` |
-| 쉘 Tool | 규칙 기반 정책 엔진(거부 규칙 → 구체적 규칙 → 기본값), 쉘 없이 직접 실행, 시뮬레이터 | `src/server/tools/shell/*` |
+| 쉘 Tool | 규칙 기반 정책 엔진(거부 규칙 → 구체적 규칙 → 기본값), 쉘 없이 직접 실행, 시뮬레이터. 위험한 git 옵션(`-c`, `-C`, `--exec-path`, `--output`, `--ext-diff`, `--no-index` 등) 내장 거부, PowerShell 방식에서 따옴표 안의 `$`·백틱 거부 | `src/server/tools/shell/*` |
+| git 실행 강화 | 악성 저장소 설정(`core.fsmonitor`, diff/filter 드라이버, 훅, 페이저, 별칭 등)으로 `git status/diff/log`만 실행해도 프로그램이 실행되는 경로 차단. 환경변수·`-c` 안전 설정 주입, 저장소 설정 사전 검사, 작업 폴더 밖 `core.worktree` 거부 | `src/server/tools/shell/git-hardening.ts` |
 | 가상 Agent 모델 | IDE에서 `agent/docs`, `agent/data` 모델로 서버 Agent 전체 실행 | `src/server/services/gateway-service.ts` |
-| MCP 서버 | `/mcp` (Streamable HTTP, 상태 없는 JSON) – 문서 검색·데이터 질의 Tool 제공 | `src/server/mcp/mcp-service.ts` |
+| MCP 서버 | `/mcp` (Streamable HTTP, 상태 없는 JSON) – 문서 검색·데이터 질의 Tool 제공. 배치 상한(`mcp.maxBatchSize`, 기본 20)과 배치 안 `tools/call`마다 요청 수 제한 | `src/server/mcp/mcp-service.ts` |
 | DB | Node 내장 SQLite(`node:sqlite`) + FTS5, 마이그레이션, 트랜잭션 | `src/server/db/database.ts`, `src/server/repositories/document-repository.ts` |
 
 ### Phase 3 – 운영·관리
@@ -306,16 +311,20 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 | 모델 관리 | `data/models` 스캔 → GGUF 헤더로 자동 채움(구조·양자화·컨텍스트·크기) → 정책 검사(이름·라이선스·토크나이저) → 등록. 사용 중·기본 모델 삭제 보호, 휴지통 이동, 백그라운드 SHA-256 검증, 벤치마크(토큰/초) | `src/server/services/model-admin-service.ts`, `src/server/models/gguf-reader.ts`, `/admin/models` |
 | 하드웨어 등급 | T0(CPU) ~ T3 판정, RAM·GPU 변경 감지 시 관리 화면에 안내(권장 모델·설정) | `src/server/services/tier-service.ts` |
 | 정책 설정 | 설정 파일 위에 관리자 정책을 덮어씀: 실행 상한·잠금 항목·쉘 모드·요청 수 제한·토큰 한도·기본 모델 | `src/server/services/policy-service.ts`, `/admin/settings` |
+| 설정 파일 오류 | 실행 중 `agent.config.jsonc`를 잘못 고치면 마지막 정상 설정으로 계속 동작하고 운영 경고에 줄·열 표시 | `src/server/services/config-service.ts`, `src/server/repositories/jsonc-file.ts` |
 | 채팅 설정 | 실행 제한 기본값, 작업 폴더, 쉘 정책 시뮬레이터를 관리 화면에서 설정(채팅 화면은 대화에 집중) | `src/components/admin/admin-chat-settings.tsx`, `/admin/chat-settings` |
-| 로그인·역할 | 단일 모드는 자동 관리자, 다중 모드는 로그인 필수(admin/user). scrypt 해시, HttpOnly 세션 쿠키(발급 IP 고정·무활동 만료), 연속 실패 잠금 | `src/server/services/auth-service.ts`, `/login` |
+| 로그인·역할 | 단일 모드는 자동 관리자, 다중 모드는 로그인 필수(admin/user). scrypt 해시, HttpOnly 세션 쿠키(발급 IP 고정·무활동 만료), 연속 실패 잠금, IP별 실패 제한, 없는 계정도 더미 해시로 검증(계정 존재 노출 방지) | `src/server/services/auth-service.ts`, `/login` |
 | 관리자 비밀번호 초기화 | 서버를 끈 상태에서 DB 백업 → 관리자 비밀번호·잠금·세션 초기화 → 서버 PC에서만 새 비밀번호 설정 | `scripts/reset-admin-password.mjs`, `scripts/lib/admin-reset.mjs` |
 | 사용자별 작업 폴더 | `workspace/users/<아이디>` + 읽기 전용 `shared/`(관리자만 쓰기). 쉘 정책의 역할도 로그인 사용자 기준 | `src/server/workspace.ts`, `src/server/tools/path-guard.ts` |
 | 작업 폴더 선택 | 채팅 입력란의 📁 버튼(또는 관리 → 채팅 설정)에서 이번 대화에 쓸 하위 폴더를 고르거나 새로 만든다. 고르면 모든 Tool·플러그인이 그 폴더 안에서만 동작(요청의 `workDir`). 마지막 선택은 브라우저에 기억 | `src/components/workspace/*`, `src/server/services/workspace-service.ts` |
 | 컬렉션 권한 | 개인 컬렉션(소유자만) / 공유 컬렉션(관리자 작성, 전체 또는 지정 사용자 읽기) | `src/server/documents/collection-access.ts` |
-| API 키 | 사용자가 직접 발급(`lak_…`, 권한 범위·만료·폐기), 키 원문은 저장하지 않음(SHA-256) | `src/server/services/api-key-service.ts`, `/ide` |
+| API 키 | 사용자가 직접 발급(`lak_…`, 권한 범위·만료·폐기), 키 원문은 저장하지 않음(SHA-256). 강등하면 키 권한 축소, 비활성화하면 키 모두 폐기 | `src/server/services/api-key-service.ts`, `src/server/services/user-service.ts`, `/ide` |
 | 접속 허용 | 운영 서버가 실제 소켓 IP를 검사. 이 PC 주소 자동 허용 + 설정 파일 `network.allowedIps` + 관리 화면 등록 목록(DB, 재시작 없이 몇 초 안에 반영, 변경 감사 기록). 단일 모드 127.0.0.1 / 다중 모드 0.0.0.0 바인딩, 방화벽 스크립트(기본 같은 서브넷) | `scripts/server.mjs`, `scripts/lib/ip-access.mjs`, `src/server/services/network-access-service.ts`, `/admin/network`, `scripts/setup-firewall.ps1` |
 | 대기열 공정성 | 대화형 > 백그라운드 우선순위, 사용자별 번갈아 처리(웹+IDE), 사용자당 동시 실행 수, 일일 토큰 한도 | `src/server/queue/inference-queue.ts`, `src/server/services/usage-service.ts` |
 | 감사·사용량 | Tool 호출·승인·로그인·설정 변경·모델 관리 기록, 실행 기록, 게이트웨이 사용량을 DB에 저장하고 화면에서 조회. 감사 로그·실행 기록 기간 지정 삭제·전체 초기화(삭제 사실은 감사 로그에 남음) | `src/server/repositories/audit-repository.ts`, `/admin/audit`, `/account`, `DELETE /api/admin/logs` |
+| 로그 보존 | llama-server 로그를 날짜별 파일로 나누고 `logs.retentionDays`(기본 5일, 0이면 무기한)가 지난 파일 자동 삭제 | `src/server/logs/log-retention.ts` |
+| 서버 시작 작업 | Node.js 런타임에서만 시작 작업 실행(폴더 생성, 설정 검사, 로그 정리, 문서 처리 재개, 플러그인 검색, 하드웨어 변경 감지, 임베딩·자동완성 서버 백그라운드 시작) | `src/instrumentation.ts`, `src/instrumentation-node.ts` |
+| 실행 환경 점검 | Node 버전, 폴더 구성(설정·모델·`llama-server.exe`), GPU·드라이버, 스마트 앱 컨트롤·CodeIntegrity 차단 기록, "인터넷에서 받은 파일" 표시, `llama-server` 시험 실행, 네이티브 모듈 로드, 포트, 최근 로그, 브라우저 버전을 점검하고 해결 방법 안내(`--fix`로 자동 수정) | `scripts/diagnose.mjs` (`npm run diagnose`, 패키지 `diagnose.bat`) |
 
 ### Phase 4 – 고도화
 
@@ -325,31 +334,11 @@ Controller (src/app/**/route.ts)  →  Service (src/server/services)  →  Repos
 | 컨텍스트 요약 | 프롬프트가 컨텍스트의 70%를 넘으면 오래된 대화·Tool 결과를 LLM으로 요약(JSON Schema 강제). 출처 번호 보존, 원문은 `recall_tool_result` Tool로 다시 조회. 실패하면 기존 생략 방식으로 대체 | `src/server/agent/context-compressor.ts` |
 | PPTX 보강 | 실제 슬라이드 순서, 슬라이드 제목, 표(마크다운), 발표자 노트, 숨김 슬라이드 표시 | `src/server/documents/parsers/pptx-parser.ts` |
 | OCR 기울기 보정 | 투영 프로파일로 ±10° 기울기를 추정해 바로 세운 뒤 OCR, 보정 각도를 검토 화면에 표시 | `src/server/documents/ocr/deskew.ts` |
-| OCR VLM 보정 | 저신뢰 페이지를 채팅이 한가할 때 이미지 입력 모델(mmproj)로 다시 읽음. Tesseract와 비슷하면 자동 채택, 다르면 검토 화면에 후보로 표시(기본 꺼짐) | `src/server/services/ocr-correction-service.ts` |
+| OCR VLM 보정 | 저신뢰 페이지를 채팅이 한가할 때 이미지 입력 모델(mmproj)로 다시 읽음. Tesseract와 비슷하면 자동 채택, 다르면 검토 화면에 후보로 표시(기본 꺼짐). 사람이 고친 페이지는 VLM 결과로 덮지 않음 | `src/server/services/ocr-correction-service.ts` |
 | IDE 자동완성 | `/v1/completions` FIM(별도 llama-server, `/infill`). 0.5초 넘게 기다리면 빈 결과로 즉시 응답, 채팅과 별도의 분당 요청 한도, `models:completion` 권한(기본 꺼짐, T2 이상 권장) | `src/server/services/completion-service.ts`, `src/app/v1/completions/route.ts` |
-| 플러그인 Tool | `plugins/<id>/plugin.json`으로 사내 스크립트·API를 Tool로 연결. 관리자 승인 + 폴더 전체 무결성 해시(파일이 바뀌면 재승인), 쉘 없이 실행, 허용 호스트만 호출, 위험도별 승인. 기본 제공: 영업일 계산, 문서 비교, 엑셀 내보내기, 차트 이미지 | `src/server/services/plugin-service.ts`, `src/server/plugins/*`, `plugins/`, `/admin/plugins` |
-| 관리자 대시보드 | 운영 경고, 7일 일별 사용 추이(웹·IDE), 문서·OCR 처리 현황, 자동완성·플러그인 상태, 최근 품질 평가 | `src/components/admin/admin-dashboard.tsx`, `src/components/admin/operational-warnings.tsx` |
-| 오프라인 업데이트 | SHA-256 매니페스트·라이선스 목록·실행/업데이트/초기화 배치 파일이 든 패키지 생성. 서명 검증 → 무결성 검사 → 백업 → 임시 폴더 준비 후 교체(실패 시 자동 복구, 설정·사용자 파일 보존) → 되돌리기 | `scripts/build-package.mjs`, `scripts/apply-update.mjs`, `scripts/sign-package.mjs` |
-
-### 후속 보강 – 보안·운영
-
-| 기능 | 내용 | 주요 파일 |
-|---|---|---|
-| git 실행 강화 | 악성 저장소 설정(`core.fsmonitor`, diff/filter 드라이버, 훅, 페이저, 별칭 등)으로 `git status/diff/log`만 실행해도 프로그램이 실행되는 경로 차단. 환경변수·`-c` 안전 설정 주입, 저장소 설정 사전 검사, 작업 폴더 밖 `core.worktree` 거부 | `src/server/tools/shell/git-hardening.ts` |
-| 쉘 정책 보강 | 위험한 git 옵션(`-c`, `-C`, `--exec-path`, `--output`, `--ext-diff`, `--no-index` 등) 내장 거부, PowerShell 방식에서 따옴표 안의 `$`·백틱 거부 | `src/server/tools/shell/shell-policy-engine.ts` |
-| 업데이트 패키지 서명 | Ed25519 `manifest.sig`. 설치본 공개키가 있으면 서명 필수(우회 없음), 패키지가 공개키를 바꿀 수 없음 | `scripts/gen-signing-key.mjs`, `scripts/sign-package.mjs`, `scripts/apply-update.mjs` |
-| 스트리밍 업로드 | multipart를 임시 파일(`data/tmp/uploads`)로 흘려 받음. 파일당 크기·파일 수·요청 전체 한도를 넘는 즉시 중단 | `src/server/http/multipart-upload.ts` |
-| 압축 폭탄 방어 | DOCX·XLSX·PPTX·HWPX(ZIP)를 풀기 전에 원본 크기 확인, 필요한 항목만 풀기 | `src/server/documents/parsers/zip-guard.ts` |
-| 문서 처리 안정성 | 같은 문서 동시 처리 방지, 청크별 임베딩 모델 기록(DB v4), 사람이 고친 OCR 페이지는 VLM 결과로 덮지 않음 | `src/server/services/document-service.ts` |
-| 벡터 검색 성능 | 현재 모델 벡터를 연속 행렬로 캐시하고 top-k 선택 | `src/server/services/search-service.ts` |
-| 로그인·API 키 | 없는 계정도 더미 해시 검증(계정 존재 노출 방지), IP별 실패 제한, 강등·비활성화 시 키 권한 축소·폐기 | `src/server/services/auth-service.ts`, `src/server/services/api-key-service.ts` |
-| 플러그인·MCP | 승인 후 바뀐 플러그인은 실행 시점에 거부, MCP 배치 상한과 배치 안 호출마다 요청 수 제한 | `src/server/plugins/plugin-runner.ts`, `src/server/mcp/mcp-service.ts` |
-| Agent·Tool | 사용자별 동시 실행 자리 선예약, A,B,A,B 반복 감지, `search_code` 정규식을 Worker에서 실행해 ReDoS 차단, JSON 모드 Tool 결과 주입 방지 | `src/server/services/agent-service.ts`, `src/server/agent/loop-detector.ts`, `src/server/tools/builtin/regex-worker.ts` |
-| 런타임 | llama-server 실행마다 무작위 `--api-key`(로그 마스킹), 외부 서버용 `externalApiKey`, 모델 전환 실패 시 이전 모델 복구, 패스스루 필드 허용 목록 | `src/server/services/runtime-service.ts`, `src/server/runtime/llama-server-args.ts` |
-| 설정 파일 오류 | 실행 중 `agent.config.jsonc`를 잘못 고치면 마지막 정상 설정으로 계속 동작하고 운영 경고에 줄·열 표시 | `src/server/services/config-service.ts` |
-| 운영 경고 | 대시보드 상단에 설정 파일 오류, mode 변경 후 재시작 필요, 플러그인 재승인 필요·형식 오류를 모아 표시 | `src/server/services/operational-warnings-service.ts` |
-| 로그 보존 | llama-server 로그를 날짜별 파일로 나누고 `logs.retentionDays`(기본 5일, 0이면 무기한)가 지난 파일 자동 삭제 | `src/server/logs/log-retention.ts` |
-| 서버 시작 작업 | Node.js 런타임에서만 시작 작업 실행(폴더 생성, 설정 검사, 로그 정리, 문서 처리 재개, 플러그인 검색, 하드웨어 변경 감지, 임베딩·자동완성 서버 백그라운드 시작) | `src/instrumentation.ts`, `src/instrumentation-node.ts` |
+| 플러그인 Tool | `plugins/<id>/plugin.json`으로 사내 스크립트·API를 Tool로 연결. 관리자 승인 + 폴더 전체 무결성 해시(파일이 바뀌면 재승인, 승인 후 바뀐 플러그인은 실행 시점에 거부), 쉘 없이 실행, 허용 호스트만 호출, 위험도별 승인. 기본 제공: 영업일 계산, 문서 비교, 엑셀 내보내기, 차트 이미지 | `src/server/services/plugin-service.ts`, `src/server/plugins/*`, `plugins/`, `/admin/plugins` |
+| 관리자 대시보드 | 운영 경고(설정 파일 오류, mode 변경 후 재시작 필요, 플러그인 재승인 필요·형식 오류), 7일 일별 사용 추이(웹·IDE), 문서·OCR 처리 현황, 자동완성·플러그인 상태, 최근 품질 평가 | `src/components/admin/admin-dashboard.tsx`, `src/components/admin/operational-warnings.tsx`, `src/server/services/operational-warnings-service.ts` |
+| 오프라인 업데이트 | SHA-256 매니페스트·라이선스 목록·실행/업데이트/초기화/점검 배치 파일이 든 패키지 생성. Ed25519 서명(`manifest.sig`): 설치본 공개키가 있으면 서명 필수(우회 없음), 패키지가 공개키를 바꿀 수 없음. 서명 검증 → 무결성 검사 → 백업 → 임시 폴더 준비 후 교체(실패 시 자동 복구, 설정·사용자 파일 보존) → 되돌리기 | `scripts/build-package.mjs`, `scripts/apply-update.mjs`, `scripts/sign-package.mjs`, `scripts/gen-signing-key.mjs` |
 
 ## 설계서와 다르게 구현한 부분
 

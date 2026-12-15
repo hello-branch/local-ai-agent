@@ -20,7 +20,7 @@ bin/
 2. 압축을 풀어 각각 `llama-cpu-avx2/`, `llama-cuda12/`에 넣습니다. CUDA 빌드 폴더에는 cudart zip의 DLL도 함께 넣습니다.
 3. 플래그 이름 확인: `llama-server.exe --help`로 `--flash-attn`, `--cache-reuse`, `--no-webui`, `--jinja`를 지원하는지 확인합니다.
    지원하지 않는 플래그가 있으면 `config/agent.config.jsonc`의 `runtime.flashAttn`, `runtime.cacheReuse`, `runtime.extraArgs`를 조정합니다.
-4. GPU PC에는 NVIDIA 드라이버만 설치되어 있으면 됩니다(CUDA Toolkit 불필요). 드라이버가 없으면 앱이 자동으로 CPU 빌드를 씁니다.
+4. GPU PC에는 NVIDIA 드라이버(Windows 527.41 이상, CUDA 12 지원)만 설치되어 있으면 됩니다(CUDA Toolkit 불필요). `backend: "auto"`에서는 드라이버가 없거나 CUDA 12를 지원하지 않거나, CUDA 빌드 실행이 실패하면(보안 차단·DLL 누락 등) 앱이 자동으로 CPU 빌드로 실행하고 화면에 이유를 표시합니다. VRAM이 작은 GPU(예: GTX 1650 4GB)는 모델 일부 레이어만 GPU에 올립니다. `npm run diagnose`로 GPU 인식 여부와 드라이버 버전을 확인할 수 있습니다.
 
 ## 2. Tesseract OCR (Phase 2, 스캔 PDF·이미지 문서)
 
